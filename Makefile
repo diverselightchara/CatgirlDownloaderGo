@@ -1,11 +1,12 @@
-GO_TAGS := desktop,production,webkit2_41
-.PHONY: build test frontend
-frontend:
+TAGS = desktop,production,webkit2_41
+.PHONY: build test vet ui
+ui:
 	npm ci
-	npx esbuild frontend/app.source.js --bundle --format=esm --target=es2020 --outfile=frontend/app.js
+	npm run build:ui
 build:
 	mkdir -p dist
-	go build -tags "$(GO_TAGS)" -trimpath -ldflags "-s -w" -o dist/CatgirlDownloaderGo .
+	go build -trimpath -tags '$(TAGS)' -ldflags '-s -w' -o dist/CatgirlDownloaderGo .
+vet:
+	go vet -tags '$(TAGS)' ./...
 test:
-	go test -race -tags webkit2_41 ./...
-	go vet -tags webkit2_41 ./...
+	go test -race -cover -tags '$(TAGS)' ./...
