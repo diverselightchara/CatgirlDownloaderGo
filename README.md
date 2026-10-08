@@ -1,65 +1,35 @@
 # Catgirl Downloader Go
 
-A Go/Wails v2 rewrite of Chara's CatgirlDownloaderQT fork. The interface is hand-built Material 3 Expressive, with image-derived HCT color roles, rounded tonal controls, Fredoka display type, responsive layouts, shape morphing, physics-based spatial motion and a wavy indeterminate loading indicator. All assets are embedded; no frontend CDN or Node runtime is needed to run the app.
+“Go” means **on the go**. This is the native Android version of [Chara's CatgirlDownloaderQT fork](https://github.com/diverselightchara/CatgirlDownloaderQT), based on Catgirl Downloader by Nyarch Linux. It is written in Kotlin and Jetpack Compose. No Go backend, Wails, WebView or JavaScript frontend remains; the earlier desktop experiment remains in Git history.
 
-## Run and build
+The original Qt control order is retained: refresh at the left, Auto and its switch, Catgirl/Waifu/Danbooru source selector, conditional Danbooru gear, save, then menu. On narrow Android screens the actions wrap into two rows rather than shrinking touch targets. Images use aspect-fit below the toolbar. The menu contains About Art, Settings, About Catgirl Downloader and Quit, in the original order. Settings has the Images section, the three-way NSFW Mode dropdown (Show everything, Only NSFW, Block NSFW), an interval from 1–3600 seconds, and Close. Default is Block NSFW, Auto off, five seconds. Preferences persist privately; Auto pauses outside the foreground.
 
-The supplied executable is **Linux amd64, dynamically linked**. It needs system GTK 3, WebKitGTK 4.1, GLib/GIO, normal desktop font/rendering libraries and a graphical session. It is not a static portable binary and does not bundle a browser engine. Built on Ubuntu 24.04 with Go 1.26.6 and Wails 2.15.0; newer glibc compatibility is required. For other distributions, build locally.
+## Material 3 Expressive
 
-On Artix/Arch, install build dependencies and runtime libraries:
+This uses real AndroidX Material3 **1.5.0-alpha29** APIs: MaterialExpressiveTheme, MotionScheme.expressive(), expressive morphing IconButton shapes, and LoadingIndicator. Android 12+ uses system dynamic colors; older devices use a rose fallback. This is an alpha dependency, not a claim of stable API compatibility.
 
+Reference: https://developer.android.com/jetpack/androidx/releases/compose-material3 and https://developer.android.com/reference/kotlin/androidx/compose/material3/LoadingIndicator.composable .
 
-	sudo pacman -S --needed go gcc pkgconf gtk3 webkit2gtk-4.1
-	make build
-	./dist/CatgirlDownloaderGo
+## Build and install
 
-On Ubuntu 24.04:
+Requires JDK 17 or newer, Android SDK platform 37.1 and build-tools 37.0.0. Set ANDROID_HOME or create local.properties containing sdk.dir=/your/android-sdk. The checked-in Gradle wrapper is 9.3.1, Android Gradle Plugin is 9.1.1, and the Compose compiler plugin is Kotlin 2.2.10. AGP uses built-in Kotlin. Dependencies include Activity Compose 1.13.0, Compose UI/Foundation 1.13.0-alpha01, Lifecycle 2.10.0, OkHttp 4.12.0, coroutines 1.10.2 and kotlinx-serialization-json 1.9.0.
 
+Run ./gradlew :app:assembleDebug :app:testDebugUnitTest. Install app/build/outputs/apk/debug/app-debug.apk with adb install -r. Run ./gradlew :app:connectedDebugAndroidTest on an Android 10+ device/emulator for MediaStore, rollback and preference tests.
 
-	sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
-	make build
+Minimum Android is 10 (API 29); compile/target SDK is 37.1/37. The debug APK is a universal APK, including the AndroidX graphics-path native dependency for arm64-v8a, armeabi-v7a, x86 and x86_64. It is debug-signed, not a release/store build. Build artifacts live in ignored dist/ and build/ directories. Do not put a release signing key in this repository.
 
-The committed frontend bundle is ready to embed. To modify the UI, install Node/npm and run `make ui`, then `make build`. Check with `make vet test`. For UI smoke tests run a local server in `frontend/` on port 38429, then `npm run test:ui` (requires `npx playwright install chromium`).
+## Saving and safety
 
-## KDE and Wayland
+Save writes the original downloaded bytes, not a recompressed bitmap, to Pictures/CatgirlDownloaderGo via scoped-storage MediaStore. It sets IS_PENDING during the transaction, publishes only on success and deletes the pending record after write/publish failure. No broad storage permission is requested. GIF/WebP original bytes are retained, though the preview is a static decoded frame.
 
-This is a GTK/WebKit app, not a Qt/Kirigami app. It can run under a KDE Wayland session with the GTK Wayland backend; the compositor, WebKit build and installed graphics drivers determine behavior. An Artix/KDE Wayland machine has **not** been tested here. If your WebKit compositor path fails, try `GDK_BACKEND=x11 ./dist/CatgirlDownloaderGo` with XWayland installed. This is a fallback, not a guarantee. Native save dialogs follow GTK's system integration and may not look like Qt dialogs. Do not disable the WebKit sandbox to work around unrelated errors.
+Missing/null/wrong-type moderation flags, tags or ratings fail closed. Prohibited tags are normalized and filtered. Danbooru accepts only literal conjunctive tags, rejects operators/rating overrides and applies the selected rating itself. Metadata and image requests allow only exact approved HTTPS provider hosts, reject private/reserved DNS answers and recheck every redirect. Metadata is capped at 2 MiB, images at 32 MiB and 40 million pixels, with timeouts and bounded preview decoding. These checks depend on providers' metadata being truthful; they cannot independently classify an image. Provider schema changes fail safely and may require a code update. No unsafe provider content was fetched for screenshots or testing.
 
-## Behavior and upstream parity
+## Native screenshots and offline fixture
 
-The reviewed upstream is `diverselightchara/CatgirlDownloaderQT` at `59d52e45e9897d3b415f4c37a6966a2fc843eb3e`. All Python source and QML views were reviewed before implementation.
+The screenshots under docs/screenshots/ are captured from the native Android emulator, not browser mockups. The original Qt references were captured independently from unmodified upstream QML at 59d52e45.
 
-The app preserves Catgirl (nekos.moe), Waifu (waifu.im), and Danbooru providers; their query modes; artist/source metadata; provider-based suggested filenames; original-byte saving through a native save dialog; source changes; initial automatic loading; auto-refresh off by default; a five-second default interval, clamped to 1–3600 seconds; Danbooru literal tags and retry moderation; content-mode persistence; errors and the previous image surviving failures; Ctrl+R, Ctrl+S and Ctrl+Q; art/about/settings views.
+The debug build alone accepts adb shell am start -S -n xyz.chararom.catgirldownloadergo/.MainActivity --ez fixture true and optional --es screen menu/category/settings. This loads the bundled original safe fixture without networking, including when refreshing or changing settings. Release builds ignore these extras. Use the fixture for repeatable UI testing.
 
-Safe content is the default. Content categories mirror upstream's three modes. Provider ratings cannot guarantee that every safe-rated result is appropriate. One native validation launch ran with demo mode unexpectedly absent and fetched a safe-rated provider result. That launch was stopped and its screenshot discarded. Final native validation used the original fixture. Moderation tests use harmless JSON fixtures. Screenshots use an original, nonsexual illustration of an actual cat.
+## License and attribution
 
-Preferences are saved atomically to `$XDG_CONFIG_HOME/catgirldownloadergo/config.json` (normally `~/.config/catgirldownloadergo/config.json`). On first launch, existing QT preferences are read if there is no Go config. The QT file is never modified. Invalid settings fall back safely. Dynamic-color and reduced-motion preferences are local to the embedded webview. The system reduced-motion preference is also honored.
-
-Intentional hardening beyond upstream includes HTTPS-only image/source links, redirect limits, an exact provider-host allowlist plus DNS/IP checks preventing private-network fetches, 32 MiB response limits, 40 megapixel dimension limits, sanitized filenames, safe text rendering, rejection of rating overrides, OR/tilde operators, metatags and moderated-tag transformations in user tags, immutable source snapshots during requests and a queued refresh when selection changes mid-load. PNG, JPEG, GIF and WebP are supported. Other formats fail visibly instead of being saved as misleading PNGs. There is no general-purpose backend file-write API exposed to JavaScript.
-
-Metadata requests use a bounded 40-second aggregate context and a 10-second response-header timeout. Image requests have a 30-second HTTP timeout; an overall refresh is bounded to 70 seconds. Unlike upstream's per-request timeout shape, retry time is also bounded. Animations use an actual requestAnimationFrame spring integrator, not cubic-bezier approximations. Spatial springs can overshoot; effects should not. Current spatial parameters are product-tuned, not claimed as a bit-for-bit implementation of Compose tokens.
-
-The browser preview (`?preview=1` or `?preview=empty`) is a fixture-only mode with no network provider access or native saving. `CATGIRLGO_DEMO=1` enables that safe fixture in the native binary. It is not a substitute for end-to-end service testing.
-
-## Why Wails
-
-Wails v2 fits a small Go desktop application with an embedded hand-built web interface, typed Go method bindings and native dialogs. It avoids shipping an Electron browser and Python/Qt stack while allowing the requested Expressive motion and dynamic-color system. It does trade those bundled dependencies for system GTK/WebKit requirements.
-
-References used:
-
-* [Wails architecture and bindings](https://wails.io/docs/howdoesitwork/)
-* [Wails Linux installation](https://wails.io/docs/gettingstarted/installation/)
-* [Building with M3 Expressive](https://m3.material.io/blog/building-with-m3-expressive)
-* [M3 motion physics](https://m3.material.io/styles/motion/overview/how-it-works)
-* [Motion specifications](https://m3.material.io/styles/motion/overview/specs)
-* [Material Color Utilities](https://github.com/material-foundation/material-color-utilities)
-
-The requested chub search was tried for Wails and wailsapp. There was no matching Wails reference; official Wails docs and installed v2.15.0 source were used instead.
-
-## License
-
-GPL-3.0-or-later, matching upstream. Nyarch Linux's upstream authorship is retained. Fredoka/Nunito use SIL OFL (included alongside fonts); Google's Material Color Utilities uses Apache-2.0 (included in THIRD-PARTY-LICENSE.txt). Go dependency licenses remain those of their modules; redistribution must retain applicable notices. No repository push or credentials are needed for these build steps.
-
-## Validation limits
-
-Go race tests pass with 68.9% statement coverage. Browser smoke tests pass for empty, loading, loaded, settings, tags, source changes, compact/dark layouts and reduced motion. Final native GTK/WebKit fixture screenshot was inspected successfully under Xvfb. Native save/overwrite dialogs, live provider schema compatibility and Artix/KDE Wayland remain unverified. Missing NSFW flags or moderation tag arrays fail closed before image fetching; incompatible provider schemas will show errors rather than bypass moderation. This is deliberately stricter than upstream.
+GPL-3.0-or-later; see LICENSE. Original Catgirl Downloader by Nyarch Linux; Chara's Qt fork and this Android port by diverselightchara and contributors. THIRD-PARTY-LICENSE.txt preserves the Apache 2.0 license text used by AndroidX/OkHttp; dependencies retain their own licenses (Kotlin/serialization Apache 2.0, coroutines Apache 2.0, JUnit EPL 1.0). No previous web fonts or desktop binaries are bundled.
