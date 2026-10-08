@@ -4,6 +4,7 @@ const $=id=>document.getElementById(id);
 const preview=new URLSearchParams(location.search).has('preview');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let prefs={source:'catgirl',nsfw_mode:'Block NSFW',auto_reload_enabled:false,auto_reload_interval:5,danbooru_tags:''};
+let queuedReload=false;
 let busy=false,picture=null,timer=null,toastTimer=null,sequence=0,seed=argbFromHex('#b56532');
 let local={dynamic:true,motion:false};try{local={...local,...JSON.parse(localStorage.getItem('appearance')||'{}')}}catch{}
 const noMotion=()=>reduced.matches||local.motion;
@@ -31,7 +32,7 @@ function reflect(){for(const b of document.querySelectorAll('[data-source]')){co
 async function persist(patch){const candidate={...prefs,...patch};try{prefs=preview?candidate:await api().SetPreferences(candidate);reflect();schedule();return true}catch(e){toast(e);reflect();return false}}
 function loading(on){busy=on;$('refresh').disabled=on;$('save').disabled=on||!picture;$('progress').hidden=!on;$('viewer').setAttribute('aria-busy',on);$('refresh-label').textContent=on?'Finding…':'Find another';if(on)animateWave();else cancelAnimationFrame(waveFrame)}
 function display(p){picture=p;sequence++;const img=$('art');img.onload=()=>{palette(img);spring(.94,1,x=>img.style.transform='scale('+x+')')};img.src=p.data;img.hidden=false;$('empty').hidden=true;$('info').hidden=false;$('image-label').hidden=false;$('image-label').textContent='ART FIND / '+String(sequence).padStart(3,'0');$('source-label').textContent=({'catgirl':'nekos.moe','waifu':'waifu.im','danbooru':'danbooru.donmai.us'})[p.source];$('artist').textContent=p.artist||'Unknown artist';$('dimensions').textContent=p.width+' × '+p.height;$('save').disabled=false;}
-async function reload(){if(busy)return;clearTimeout(timer);loading(true);try{if(preview){await new Promise(r=>setTimeout(r,850));display({data:'fixture.svg',artist:'Catgirl Go · original demo illustration',source:prefs.source,link:'',width:800,height:600,filename:'safe-demo.svg'})}else{display(await api().Reload())}}catch(e){toast(e)}finally{loading(false);schedule()}}
+async function reload(){if(busy){queuedReload=true;return;}clearTimeout(timer);loading(true);try{if(preview){await new Promise(r=>setTimeout(r,850));display({data:'fixture.svg',artist:'Catgirl Go · original demo illustration',source:prefs.source,link:'',width:800,height:600,filename:'safe-demo.svg'})}else{display(await api().Reload())}}catch(e){toast(e)}finally{loading(false);if(queuedReload){queuedReload=false;reload()}else schedule()}}
 async function save(){if(busy||!picture)return;try{if(preview){toast('Preview only. The desktop app opens a native save dialog.');return}const path=await api().Save();if(path)toast('Saved to '+path)}catch(e){toast(e)}}
 function openDialog(id){$(id).showModal();spring(22,0,x=>$(id).style.transform='translateY('+x+'px)')}
 $('settings').onclick=()=>{reflect();openDialog('settings-dialog')};$('refresh').onclick=reload;$('save').onclick=save;

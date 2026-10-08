@@ -1,11 +1,10 @@
 {
   "name": "catgirldownloadergo",
   "version": "1.0.0",
-  "description": "Material 3 Expressive image discovery desktop app",
-  "main": "index.js",
+  "description": "Go/Wails image browser with Material 3 Expressive UI",
   "scripts": {
-    "build": "esbuild frontend/app.source.js --bundle --format=esm --target=es2020 --outfile=frontend/app.js",
-    "test": "node tests/ui.cjs"
+    "build:ui": "esbuild frontend/app.source.js --bundle --format=esm --minify --outfile=frontend/app.js",
+    "test:ui": "node tests/ui.cjs"
   },
   "keywords": [],
   "author": "",
@@ -15,5 +14,6 @@
     "@material/material-color-utilities": "^0.4.0",
     "esbuild": "^0.28.2",
     "playwright": "^1.63.0"
-  }
+  },
+  "private": true
 }
