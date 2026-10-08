@@ -6,3 +6,6 @@ dist/
 *.jks
 *.keystore
 .idea/
+
+keystore.properties
+*.pass

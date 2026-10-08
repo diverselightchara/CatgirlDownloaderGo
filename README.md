@@ -26,10 +26,16 @@ Missing/null/wrong-type moderation flags, tags or ratings fail closed. Prohibite
 
 ## Native screenshots and offline fixture
 
-The screenshots under docs/screenshots/ are captured from the native Android emulator, not browser mockups. The original Qt references were captured independently from unmodified upstream QML at 59d52e45.
+Native Android screenshots are pending emulator verification; no browser renders are presented as native captures. The original Qt references were captured independently from unmodified upstream QML at 59d52e45.
 
 The debug build alone accepts adb shell am start -S -n xyz.chararom.catgirldownloadergo/.MainActivity --ez fixture true and optional --es screen menu/category/settings. This loads the bundled original safe fixture without networking, including when refreshing or changing settings. Release builds ignore these extras. Use the fixture for repeatable UI testing.
 
 ## License and attribution
 
 GPL-3.0-or-later; see LICENSE. Original Catgirl Downloader by Nyarch Linux; Chara's Qt fork and this Android port by diverselightchara and contributors. THIRD-PARTY-LICENSE.txt preserves the Apache 2.0 license text used by AndroidX/OkHttp; dependencies retain their own licenses (Kotlin/serialization Apache 2.0, coroutines Apache 2.0, JUnit EPL 1.0). No previous web fonts or desktop binaries are bundled.
+
+## Release signing and launcher icon
+
+The launcher uses the original Nyarch/Qt SVG artwork as an adaptive vector foreground, centered inside the 66dp safe zone, with its cream background and a monochrome themed variant for Android 13+. Original SVG is preserved in docs/upstream-icon.svg.
+
+For release builds set CATGIRLGO_KEYSTORE to the private JKS path, CATGIRLGO_STORE_PASSWORD and CATGIRLGO_KEY_PASSWORD to its password. Alias is catgirlgo. Run ./gradlew :app:assembleRelease, then adb install -r app/build/outputs/apk/release/app-release.apk. Release enables R8 minification and resource shrinking. Keys and passwords must never be committed. Release and debug certificates differ; switching between them requires uninstalling the other build, which removes its private preferences. Keep the original release key backed up securely for future updates.

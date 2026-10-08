@@ -3,6 +3,25 @@ android {
  namespace 'xyz.chararom.catgirldownloadergo'
  compileSdk { version = release(37) { minorApiLevel = 1 } }
  defaultConfig { applicationId 'xyz.chararom.catgirldownloadergo'; minSdk 29; targetSdk 37; versionCode 1; versionName '0.1.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+ signingConfigs {
+  release {
+   def keyPath = System.getenv('CATGIRLGO_KEYSTORE')
+   if (keyPath) {
+    storeFile file(keyPath)
+    storePassword System.getenv('CATGIRLGO_STORE_PASSWORD')
+    keyAlias 'catgirlgo'
+    keyPassword System.getenv('CATGIRLGO_KEY_PASSWORD')
+   }
+  }
+ }
+ buildTypes {
+  release {
+   minifyEnabled true
+   shrinkResources true
+   signingConfig signingConfigs.release
+   proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+  }
+ }
  buildFeatures { compose true; buildConfig true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  packaging { resources { excludes += ['/META-INF/{AL2.0,LGPL2.1}'] } }
