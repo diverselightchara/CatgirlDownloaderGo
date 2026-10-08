@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package xyz.chararom.catgirldownloadergo
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.*
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.URI
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+data class Preferences(val source: String = "catgirl", val mode: String = "Block NSFW", val auto: Boolean = false, val interval: Int = 5, val tags: String = "")
+data class Picture(val bytes: ByteArray, val bitmap: Bitmap, val filename: String, val mime: String, val artist: String, val link: String, val source: String)
+data class Metadata(val imageUrl: String, val filename: String, val artist: String, val link: String)
+
+object Policy {
+    const val MAX_IMAGE = 32 * 1024 * 1024
+    const val MAX_METADATA = 2 * 1024 * 1024
+    const val MAX_PIXELS = 40_000_000L
+    val sources = listOf("catgirl", "waifu", "danbooru")
+    val modes = listOf("Block NSFW", "Only NSFW", "Show everything")
+    private val hosts = setOf("nekos.moe", "api.waifu.im", "cdn.waifu.im", "danbooru.donmai.us", "cdn.donmai.us")
+    fun forbidden(tags: String): Boolean = tags.lowercase().split(Regex("\\s+")).any {
+        val compact = it.replace(Regex("[^a-z0-9]"), "")
+        compact.contains("loli") || compact.contains("shota")
+    }
+    fun parseTags(tags: String): String {
+        require(tags.length <= 2048) { "Search tags are too long" }
+        val parts = tags.lowercase().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        require(parts.all { it.matches(Regex("-?[a-z0-9_]+")) && it !in setOf("or", "and", "not") && !forbidden(it) }) { "Use literal tags only; operators, rating overrides and moderated tags are rejected" }
+        return parts.joinToString(" ")
+    }
+    fun validate(p: Preferences): Preferences {
+        require(p.source in sources) { "Unknown image source" }
+        require(p.mode in modes) { "Unknown content mode" }
+        return p.copy(interval = p.interval.coerceIn(1, 3600), tags = parseTags(p.tags))
+    }
+    fun allowedMode(mode: String, nsfw: Boolean?): Boolean = nsfw != null && when(mode) {
+        "Block NSFW" -> !nsfw
+        "Only NSFW" -> nsfw
+        "Show everything" -> true
+        else -> false
+    }
+    fun safeLink(s: String): Boolean = runCatching {
+        val u = URI(s)
+        u.scheme == "https" && !u.host.isNullOrEmpty() && u.rawUserInfo == null && (u.port == -1 || u.port == 443) && u.rawFragment == null
+    }.getOrDefault(false)
+    fun validateUrl(s: String): HttpUrl {
+        require(safeLink(s)) { "Source returned an unsafe URL" }
+        val u = s.toHttpUrl()
+        require(u.host in hosts && URI(s).host.lowercase() in hosts) { "Image host is not an approved provider" }
+        return u
+    }
+    fun publicAddress(a: InetAddress): Boolean {
+        if (a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress) return false
+        val b = a.address.map { it.toInt() and 255 }
+        if (b.size == 4) return !(b[0] == 0 || b[0] == 10 || b[0] == 127 || b[0] >= 224 ||
+            (b[0] == 169 && b[1] == 254) || (b[0] == 172 && b[1] in 16..31) ||
+            (b[0] == 192 && (b[1] == 168 || b[1] == 0 || b[1] == 2)) ||
+            (b[0] == 100 && b[1] in 64..127) || (b[0] == 198 && b[1] in 18..19) ||
+            (b[0] == 198 && b[1] == 51 && b[2] == 100) || (b[0] == 203 && b[1] == 0 && b[2] == 113))
+        return b.size == 16 && (b[0] and 0xe0) == 0x20 && !(b[0] == 0x20 && b[1] == 1 && (b[2] < 2 || (b[2] == 0x0d && b[3] == 0xb8)))
+    }
+    fun dimensions(width: Int, height: Int) {
+        require(width > 0 && height > 0 && width.toLong() * height <= MAX_PIXELS) { "Image dimensions exceed safe limits" }
+    }
+    private fun string(o: JsonObject, key: String, required: Boolean = true): String {
+        val v = o[key] as? JsonPrimitive
+        if (!required && (v == null || v == JsonNull)) return ""
+        require(v != null && v.isString) { "Missing or invalid $key" }
+        return v.content
+    }
+    private fun flag(o: JsonObject, key: String): Boolean? {
+        val v = o[key] as? JsonPrimitive ?: return null
+        return if (v.isString) null else v.booleanOrNull
+    }
+    private fun tags(o: JsonObject, objects: Boolean): String {
+        val a = o["tags"] as? JsonArray ?: error("Missing moderation tags")
+        return a.joinToString(" ") {
+            if (it is JsonPrimitive && it.isString) it.content
+            else if (objects && it is JsonObject) string(it, "name")
+            else error("Invalid moderation tag")
+        }
+    }
+    fun metadata(source: String, json: JsonElement, p: Preferences): Metadata {
+        validate(p)
+        require(source == p.source)
+        val i = when(source) {
+            "catgirl" -> ((json as? JsonObject)?.get("images") as? JsonArray)?.firstOrNull()
+            "waifu" -> ((json as? JsonObject)?.get("items") as? JsonArray)?.firstOrNull()
+            "danbooru" -> (json as? JsonArray)?.firstOrNull()
+            else -> null
+        } as? JsonObject ?: error("No images found")
+        var artist = ""
+        var link = ""
+        var url = ""
+        var id = ""
+        val prefix = when(source) {
+            "catgirl" -> {
+                require(allowedMode(p.mode, flag(i, "nsfw")) && !forbidden(tags(i, false))) { "Image blocked by moderation" }
+                id = string(i, "id")
+                require(id.matches(Regex("[a-zA-Z0-9_-]+"))) { "Invalid image ID" }
+                artist = string(i, "artist", false)
+                url = "https://nekos.moe/image/$id"
+                link = "https://nekos.moe/post/$id"
+                "nekos.moe_"
+            }
+            "waifu" -> {
+                require(allowedMode(p.mode, flag(i, "isNsfw")) && !forbidden(tags(i, true))) { "Image blocked by moderation" }
+                id = (i["id"] as? JsonPrimitive)?.takeIf { !it.isString && it.longOrNull != null }?.content ?: error("Invalid image ID")
+                url = string(i, "url")
+                link = string(i, "source", false)
+                val artists = i["artists"] as? JsonArray
+                artist = (artists?.firstOrNull() as? JsonObject)?.let { string(it, "name", false) } ?: ""
+                "waifu.im_"
+            }
+            "danbooru" -> {
+                val t = string(i, "tag_string")
+                val r = string(i, "rating")
+                require(t.isNotBlank() && !forbidden(t) && r in setOf("g", "q", "s", "e") &&
+                    (p.mode == "Show everything" || (p.mode == "Block NSFW" && r == "g") || (p.mode == "Only NSFW" && r == "e"))) { "Image blocked by moderation" }
+                id = (i["id"] as? JsonPrimitive)?.takeIf { !it.isString && it.longOrNull != null }?.content ?: error("Invalid image ID")
+                url = string(i, "file_url")
+                link = "https://danbooru.donmai.us/posts/$id"
+                artist = string(i, "tag_string_artist", false).trim().split(Regex("\\s+")).firstOrNull() ?: ""
+                "danbooru_"
+            }
+            else -> error("Unknown source")
+        }
+        validateUrl(url)
+        return Metadata(url, prefix + id.replace(Regex("[^a-zA-Z0-9_-]"), ""), artist, if (safeLink(link)) link else "")
+    }
+    fun endpoint(p: Preferences): String {
+        val v = validate(p)
+        return when(v.source) {
+            "catgirl" -> "https://nekos.moe/api/v1/random/image" + when(v.mode) { "Block NSFW" -> "?nsfw=false"; "Only NSFW" -> "?nsfw=true"; else -> "" }
+            "waifu" -> "https://api.waifu.im/images?IsNsfw=" + when(v.mode) { "Block NSFW" -> "False"; "Only NSFW" -> "True"; else -> "All" }
+            else -> "https://danbooru.donmai.us/posts.json".toHttpUrl().newBuilder().addQueryParameter("limit", "1").addQueryParameter("random", "true").addQueryParameter("tags", (v.tags + when(v.mode) { "Block NSFW" -> " rating:general"; "Only NSFW" -> " rating:explicit"; else -> "" }).trim()).build().toString()
+        }
+    }
+}
+
+class SettingsStore(context: Context) {
+    private val store = context.applicationContext.getSharedPreferences("preferences", Context.MODE_PRIVATE)
+    @Synchronized fun read(): Preferences = runCatching {
+        Policy.validate(Preferences(store.getString("source", "catgirl") ?: "catgirl", store.getString("mode", "Block NSFW") ?: "Block NSFW", store.getBoolean("auto", false), store.getInt("interval", 5), store.getString("tags", "") ?: ""))
+    }.getOrElse { Preferences() }
+    @Synchronized fun write(p: Preferences): Preferences {
+        val v = Policy.validate(p)
+        check(store.edit().putString("source", v.source).putString("mode", v.mode).putBoolean("auto", v.auto).putInt("interval", v.interval).putString("tags", v.tags).commit()) { "Could not save preferences" }
+        return v
+    }
+}
+
+class ImageRepository {
+    private val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
+        .connectTimeout(10, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS)
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                val addresses = Dns.SYSTEM.lookup(hostname)
+                if (addresses.isEmpty() || addresses.any { !Policy.publicAddress(it) }) throw IOException("Private network image URLs are blocked")
+                return addresses
+            }
+        }).build()
+    private suspend fun response(request: Request): Response = suspendCancellableCoroutine { continuation ->
+        val call = client.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { if (!continuation.isCancelled) continuation.resumeWithException(e) }
+            override fun onResponse(call: Call, response: Response) {
+                continuation.resume(response) { _, value, _ -> value.close() }
+            }
+        })
+    }
+    private suspend fun get(s: String, limit: Int): ByteArray {
+        var url = Policy.validateUrl(s)
+        for (hop in 0..5) {
+            val r = response(Request.Builder().url(url).header("User-Agent", "CatgirlDownloaderGo/0.2").build())
+            r.use {
+                if (it.code in setOf(301, 302, 303, 307, 308)) {
+                    check(hop < 5) { "Too many redirects" }
+                    val next = url.resolve(it.header("Location") ?: error("Missing redirect location")) ?: error("Invalid redirect")
+                    url = Policy.validateUrl(next.toString())
+                } else {
+                    check(it.code == 200) { "Source returned HTTP "+it.code }
+                    val body = it.body ?: error("Empty response")
+                    check(body.contentLength() <= limit) { "Response exceeds size limit" }
+                    return withContext(Dispatchers.IO) {
+                        val output = ByteArrayOutputStream()
+                        body.byteStream().use { input ->
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                check(output.size().toLong() + n <= limit) { "Response exceeds size limit" }
+                                output.write(buffer, 0, n)
+                            }
+                        }
+                        output.toByteArray()
+                    }
+                }
+            }
+        }
+        error("Too many redirects")
+    }
+    suspend fun load(p: Preferences): Picture = withContext(Dispatchers.IO) {
+        withTimeout(70_000) {
+            val v = Policy.validate(p)
+            val meta = withTimeout(40_000) {
+                var result: Metadata? = null
+                repeat(if (v.source == "danbooru") 5 else 1) {
+                    if (result == null) {
+                        val json = Json.parseToJsonElement(get(Policy.endpoint(v), Policy.MAX_METADATA).toString(Charsets.UTF_8))
+                        try { result = Policy.metadata(v.source, json, v) } catch (e: IllegalArgumentException) { if (v.source != "danbooru") throw e }
+                    }
+                }
+                result ?: error("No suitable image found")
+            }
+            val bytes = get(meta.imageUrl, Policy.MAX_IMAGE)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            Policy.dimensions(bounds.outWidth, bounds.outHeight)
+            val mime = bounds.outMimeType ?: error("Unsupported image")
+            val ext = when(mime) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/gif" -> "gif"; "image/webp" -> "webp"; else -> error("Unsupported image") }
+            var sample = 1
+            while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: error("Could not decode image")
+            Picture(bytes, bitmap, meta.filename + "." + ext, mime, meta.artist, meta.link, v.source)
+        }
+    }
+}
+
+// Small transaction abstraction permits rollback tests without modifying shared media.
+internal interface SaveSink {
+    fun insert(filename: String, mime: String): Uri
+    fun write(uri: Uri, bytes: ByteArray)
+    fun publish(uri: Uri)
+    fun delete(uri: Uri)
+}
+internal fun saveWithSink(picture: Picture, sink: SaveSink): Uri {
+    require(picture.bytes.isNotEmpty() && picture.bytes.size <= Policy.MAX_IMAGE)
+    require(picture.filename.matches(Regex("[a-zA-Z0-9_.-]+")))
+    require(picture.mime in setOf("image/png", "image/jpeg", "image/gif", "image/webp"))
+    val uri = sink.insert(picture.filename, picture.mime)
+    try {
+        sink.write(uri, picture.bytes)
+        sink.publish(uri)
+        return uri
+    } catch (e: Throwable) {
+        try { sink.delete(uri) } catch (rollback: Throwable) { e.addSuppressed(rollback) }
+        throw e
+    }
+}
+fun savePicture(context: Context, picture: Picture): Uri = saveWithSink(picture, object : SaveSink {
+    private val resolver = context.contentResolver
+    override fun insert(filename: String, mime: String): Uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+        put(MediaStore.Images.Media.MIME_TYPE, mime)
+        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CatgirlDownloaderGo")
+        put(MediaStore.Images.Media.IS_PENDING, 1)
+    }) ?: error("Could not create image")
+    override fun write(uri: Uri, bytes: ByteArray) {
+        (resolver.openOutputStream(uri, "w") ?: error("Could not open image")).use { it.write(bytes); it.flush() }
+    }
+    override fun publish(uri: Uri) {
+        check(resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) == 1) { "Could not publish image" }
+    }
+    override fun delete(uri: Uri) { check(resolver.delete(uri, null, null) == 1) { "Could not roll back image" } }
+})
