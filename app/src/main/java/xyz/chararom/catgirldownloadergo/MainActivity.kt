@@ -91,7 +91,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
     val repo = remember { ImageRepository() }
     var prefs by remember { mutableStateOf(store.read()) }
     var picture by remember { mutableStateOf<Picture?>(null) }
-    
+
     var loading by remember { mutableStateOf(false) }
     var loadJob by remember { mutableStateOf<Job?>(null) }
     var generation by remember { mutableIntStateOf(0) }
