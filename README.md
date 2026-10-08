@@ -4,7 +4,7 @@ A Go/Wails v2 rewrite of Chara's CatgirlDownloaderQT fork. The interface is hand
 
 ## Run and build
 
-The supplied executable is **Linux amd64, dynamically linked**. It needs system GTK 3, WebKitGTK 4.1, GLib/GIO, normal desktop font/rendering libraries and a graphical session. It is not a static portable binary and does not bundle a browser engine. Built on Ubuntu 24.04 with Go 1.26.2 and Wails 2.15.0; newer glibc compatibility is required. For other distributions, build locally.
+The supplied executable is **Linux amd64, dynamically linked**. It needs system GTK 3, WebKitGTK 4.1, GLib/GIO, normal desktop font/rendering libraries and a graphical session. It is not a static portable binary and does not bundle a browser engine. Built on Ubuntu 24.04 with Go 1.26.6 and Wails 2.15.0; newer glibc compatibility is required. For other distributions, build locally.
 
 On Artix/Arch, install build dependencies and runtime libraries:
 

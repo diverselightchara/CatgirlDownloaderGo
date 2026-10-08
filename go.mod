@@ -1,6 +1,6 @@
 module git.chararom.xyz/diverselightchara/CatgirlDownloaderGo
 
-go 1.26.2
+go 1.26.6
 
 require (
 	github.com/wailsapp/wails/v2 v2.15.0
