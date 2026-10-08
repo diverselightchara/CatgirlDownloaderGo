@@ -1,14 +1,15 @@
 {
   "name": "catgirldownloadergo",
   "version": "1.0.0",
-  "description": "",
+  "description": "Material 3 Expressive image discovery desktop app",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "esbuild frontend/app.source.js --bundle --format=esm --target=es2020 --outfile=frontend/app.js",
+    "test": "node tests/ui.cjs"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "GPL-3.0-or-later",
   "type": "commonjs",
   "dependencies": {
     "@material/material-color-utilities": "^0.4.0",
