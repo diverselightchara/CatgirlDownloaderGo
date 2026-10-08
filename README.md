@@ -1,6 +1,6 @@
 # Catgirl Downloader Go
 
-“Go” means **on the go**. This is the native Android version of [Chara's CatgirlDownloaderQT fork](https://github.com/diverselightchara/CatgirlDownloaderQT), based on Catgirl Downloader by Nyarch Linux. It is written in Kotlin and Jetpack Compose. No Go backend, Wails, WebView or JavaScript frontend remains; the earlier desktop experiment remains in Git history.
+“Go” means **on the go**. This is the native Android version of [My enhancement-focused CatgirlDownloaderQT fork](https://github.com/diverselightchara/CatgirlDownloaderQT), based on Catgirl Downloader by Nyarch Linux. It is written in Kotlin and Jetpack Compose. No Go backend, Wails, WebView or JavaScript frontend remains; the earlier desktop experiment remains in Git history.
 
 The original Qt control order is retained: refresh at the left, Auto and its switch, Catgirl/Waifu/Danbooru source selector, conditional Danbooru gear, save, then menu. On narrow Android screens the actions wrap into two rows rather than shrinking touch targets. Images use aspect-fit below the toolbar. The menu contains About Art, Settings, About Catgirl Downloader and Quit, in the original order. Settings has the Images section, the three-way NSFW Mode dropdown (Show everything, Only NSFW, Block NSFW), an interval from 1–3600 seconds, and Close. Default is Block NSFW, Auto off, five seconds. Preferences persist privately; Auto pauses outside the foreground.
 
@@ -32,7 +32,7 @@ The debug build alone accepts adb shell am start -S -n xyz.chararom.catgirldownl
 
 ## License and attribution
 
-GPL-3.0-or-later; see LICENSE. Original Catgirl Downloader by Nyarch Linux; Chara's Qt fork and this Android port by diverselightchara and contributors. THIRD-PARTY-LICENSE.txt preserves the Apache 2.0 license text used by AndroidX/OkHttp; dependencies retain their own licenses (Kotlin/serialization Apache 2.0, coroutines Apache 2.0, JUnit EPL 1.0). No previous web fonts or desktop binaries are bundled.
+GPL-3.0-or-later; see LICENSE. Original Catgirl Downloader by Nyarch Linux; My enhancement fork and this Android port by Chara Yurichka and contributors. THIRD-PARTY-LICENSE.txt preserves the Apache 2.0 license text used by AndroidX/OkHttp; dependencies retain their own licenses (Kotlin/serialization Apache 2.0, coroutines Apache 2.0, JUnit EPL 1.0). No previous web fonts or desktop binaries are bundled.
 
 ## Release signing and launcher icon
 
