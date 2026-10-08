@@ -10,7 +10,7 @@ import (
 )
 
 func TestRejectTagBypasses(t *testing.T) {
-	for _, tags := range []string{"rating:explicit", "-rating:general", "~rating:e", "~solo", "solo OR rating:e", "solo | nude", "(solo)", "lo_li", "-shota", "LOLICON", "loli*", "loli%20", "raTING:g", "solo\nOR\n1girl", "-rating:*", "source:https://evil.test", "solo,shota", "\\loli"} {
+	for _, tags := range []string{"{solo}", "solo {rating:e}", "solo OR 1girl", "rating:explicit", "-rating:general", "~rating:e", "~solo", "solo OR rating:e", "solo | nude", "(solo)", "lo_li", "-shota", "LOLICON", "loli*", "loli%20", "raTING:g", "solo\nOR\n1girl", "-rating:*", "source:https://evil.test", "solo,shota", "\\loli"} {
 		if _, e := parseTags(tags); e == nil {
 			t.Fatalf("accepted %q", tags)
 		}
@@ -87,6 +87,39 @@ func TestDanbooruIndependentRatingAllModes(t *testing.T) {
 			want := len(rating) == 1 && strings.Contains("gqse", rating) && (mode == "Show everything" || (mode == "Block NSFW" && rating == "g") || (mode == "Only NSFW" && rating == "e"))
 			if (e == nil) != want {
 				t.Fatalf("%s %q error=%v", mode, rating, e)
+			}
+		}
+	}
+}
+
+func TestBooleanMetadataAllModes(t *testing.T) {
+	for _, source := range []string{"catgirl", "waifu"} {
+		for _, mode := range []string{"Block NSFW", "Only NSFW", "Show everything"} {
+			for _, value := range []string{"missing", "null", "false", "true"} {
+				t.Run(source+mode+value, func(t *testing.T) {
+					field := "nsfw"
+					if source == "waifu" {
+						field = "isNsfw"
+					}
+					flag := ""
+					if value != "missing" {
+						flag = ",\"" + field + "\":" + value
+					}
+					body := "{\"images\":[{\"id\":\"safe\",\"tags\":[]" + flag + "}]}"
+					if source == "waifu" {
+						body = "{\"items\":[{\"id\":1,\"url\":\"https://cdn.waifu.im/safe.png\",\"tags\":[]" + flag + "}]}"
+					}
+					a := testApp(t)
+					a.client = &http.Client{Transport: mockTransport(func(r *http.Request) (*http.Response, error) { return reply(body), nil })}
+					p := defaults()
+					p.Source = source
+					p.Mode = mode
+					_, _, err := a.metadata(context.Background(), p)
+					want := (value == "false" || value == "true") && (mode == "Show everything" || (mode == "Block NSFW" && value == "false") || (mode == "Only NSFW" && value == "true"))
+					if (err == nil) != want {
+						t.Fatalf("accepted=%v want=%v error=%v", err == nil, want, err)
+					}
+				})
 			}
 		}
 	}
