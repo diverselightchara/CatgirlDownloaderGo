@@ -59,17 +59,22 @@ type App struct {
 }
 
 func defaults() Preferences { return Preferences{Source: "catgirl", Mode: "Block NSFW", Interval: 5} }
-func cleanTags(tags string) string {
+
+var simpleTag = regexp.MustCompile(`^-?[a-z0-9_]+$`)
+
+func parseTags(tags string) (string, error) {
 	out := []string{}
 	for _, t := range strings.Fields(strings.ToLower(tags)) {
-		base := strings.TrimLeft(t, "-~")
-		if base == "loli" || base == "shota" || strings.HasPrefix(base, "rating:") {
-			continue
+		// Deliberately support only conjunctions of literal tags. No metatags,
+		// OR, wildcards, escapes, groups or aliases can weaken the rating gate.
+		if !simpleTag.MatchString(t) || t == "or" || t == "and" || t == "not" || forbidden(t) {
+			return "", errors.New("Use literal tags only; rating overrides, operators and moderated tags are rejected")
 		}
 		out = append(out, t)
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, " "), nil
 }
+func cleanTags(tags string) string { out, _ := parseTags(tags); return out }
 func validatePrefs(p Preferences) (Preferences, error) {
 	if p.Source != "catgirl" && p.Source != "waifu" && p.Source != "danbooru" {
 		return p, errors.New("Unknown image source")
@@ -80,7 +85,11 @@ func validatePrefs(p Preferences) (Preferences, error) {
 	if len(p.Tags) > 2048 {
 		return p, errors.New("Search tags are too long")
 	}
-	p.Tags = cleanTags(p.Tags)
+	tags, err := parseTags(p.Tags)
+	if err != nil {
+		return p, err
+	}
+	p.Tags = tags
 	if p.Interval < 1 {
 		p.Interval = 1
 	}
@@ -182,11 +191,11 @@ func secureClient() *http.Client {
 		if len(via) >= 5 {
 			return errors.New("Too many redirects")
 		}
-		return safeURL(req.URL.String())
+		return fetchURL(req.URL.String())
 	}}
 }
 func (a *App) get(ctx context.Context, s string, limit int64) ([]byte, error) {
-	if e := safeURL(s); e != nil {
+	if e := fetchURL(s); e != nil {
 		return nil, e
 	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, s, nil)
@@ -212,12 +221,66 @@ func (a *App) get(ctx context.Context, s string, limit int64) ([]byte, error) {
 	return b, e
 }
 func forbidden(tags string) bool {
-	for _, t := range strings.Fields(tags) {
-		if t == "loli" || t == "shota" {
+	for _, t := range strings.Fields(strings.ToLower(tags)) {
+		// Conservative normalization catches prefix, underscore and case variants.
+		compact := regexp.MustCompile(`[^a-z0-9]`).ReplaceAllString(t, "")
+		if strings.Contains(compact, "loli") || strings.Contains(compact, "shota") {
 			return true
 		}
 	}
 	return false
+}
+func allowedMode(mode string, nsfw *bool) bool {
+	if nsfw == nil {
+		return false
+	}
+	switch mode {
+	case "Block NSFW":
+		return !*nsfw
+	case "Only NSFW":
+		return *nsfw
+	case "Show everything":
+		return true
+	}
+	return false
+}
+
+type moderationTags []string
+
+func (t *moderationTags) UnmarshalJSON(b []byte) error {
+	var raw []json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	if raw == nil {
+		return errors.New("Missing moderation tags")
+	}
+	*t = moderationTags{}
+	for _, entry := range raw {
+		var name string
+		if json.Unmarshal(entry, &name) != nil {
+			var tag struct {
+				Name *string `json:"name"`
+			}
+			if err := json.Unmarshal(entry, &tag); err != nil || tag.Name == nil {
+				return errors.New("Invalid moderation tag")
+			}
+			name = *tag.Name
+		}
+		*t = append(*t, name)
+	}
+	return nil
+}
+func fetchURL(s string) error {
+	if err := safeURL(s); err != nil {
+		return err
+	}
+	u, _ := url.Parse(s)
+	switch strings.ToLower(u.Hostname()) {
+	case "nekos.moe", "api.waifu.im", "cdn.waifu.im", "danbooru.donmai.us", "cdn.donmai.us":
+		return nil
+	}
+	return errors.New("Image host is not an approved provider")
 }
 func (a *App) metadata(ctx context.Context, p Preferences) (Picture, string, error) {
 	pic := Picture{Source: p.Source}
@@ -238,7 +301,7 @@ func (a *App) metadata(ctx context.Context, p Preferences) (Picture, string, err
 			Images []struct {
 				ID     string   `json:"id"`
 				Artist string   `json:"artist"`
-				NSFW   bool     `json:"nsfw"`
+				NSFW   *bool    `json:"nsfw"`
 				Tags   []string `json:"tags"`
 			} `json:"images"`
 		}
@@ -249,7 +312,7 @@ func (a *App) metadata(ctx context.Context, p Preferences) (Picture, string, err
 			return pic, "", errors.New("No images found")
 		}
 		i := d.Images[0]
-		if (p.Mode == "Block NSFW" && i.NSFW) || forbidden(strings.Join(i.Tags, " ")) {
+		if !allowedMode(p.Mode, i.NSFW) || i.Tags == nil || forbidden(strings.Join(i.Tags, " ")) {
 			return pic, "", errors.New("Image blocked by moderation")
 		}
 		id = i.ID
@@ -270,10 +333,11 @@ func (a *App) metadata(ctx context.Context, p Preferences) (Picture, string, err
 		}
 		var d struct {
 			Items []struct {
-				ID      json.Number `json:"id"`
-				URL     string      `json:"url"`
-				Source  string      `json:"source"`
-				NSFW    bool        `json:"isNsfw"`
+				ID      json.Number    `json:"id"`
+				URL     string         `json:"url"`
+				Source  string         `json:"source"`
+				NSFW    *bool          `json:"isNsfw"`
+				Tags    moderationTags `json:"tags"`
 				Artists []struct {
 					Name string `json:"name"`
 				} `json:"artists"`
@@ -286,7 +350,7 @@ func (a *App) metadata(ctx context.Context, p Preferences) (Picture, string, err
 			return pic, "", errors.New("No images found")
 		}
 		i := d.Items[0]
-		if p.Mode == "Block NSFW" && i.NSFW {
+		if !allowedMode(p.Mode, i.NSFW) || i.Tags == nil || forbidden(strings.Join(i.Tags, " ")) {
 			return pic, "", errors.New("Image blocked by moderation")
 		}
 		id = i.ID.String()
@@ -298,7 +362,10 @@ func (a *App) metadata(ctx context.Context, p Preferences) (Picture, string, err
 		pic.Filename = "waifu.im_"
 	case "danbooru":
 		for retry := 0; retry < 5; retry++ {
-			tags := cleanTags(p.Tags)
+			tags, tagErr := parseTags(p.Tags)
+			if tagErr != nil {
+				return pic, "", tagErr
+			}
 			if p.Mode == "Block NSFW" {
 				tags += " rating:general"
 			} else if p.Mode == "Only NSFW" {
@@ -323,7 +390,7 @@ func (a *App) metadata(ctx context.Context, p Preferences) (Picture, string, err
 				return pic, "", errors.New("No results for these search tags")
 			}
 			i := posts[0]
-			if forbidden(i.Tags) || (p.Mode == "Block NSFW" && i.Rating != "g") {
+			if i.Tags == "" || forbidden(i.Tags) || !strings.Contains("gqse", i.Rating) || len(i.Rating) != 1 || (p.Mode == "Block NSFW" && i.Rating != "g") || (p.Mode == "Only NSFW" && i.Rating != "e") {
 				continue
 			}
 			id = fmt.Sprint(i.ID)
@@ -334,6 +401,11 @@ func (a *App) metadata(ctx context.Context, p Preferences) (Picture, string, err
 			}
 			pic.Filename = "danbooru_"
 			break
+		}
+	}
+	if imageURL != "" {
+		if err := fetchURL(imageURL); err != nil {
+			return pic, "", err
 		}
 	}
 	if imageURL == "" {
@@ -419,3 +491,5 @@ func (a *App) OpenArtist() {
 	}
 }
 func (a *App) Quit() { runtime.Quit(a.ctx) }
+
+func (a *App) DemoMode() bool { return os.Getenv("CATGIRLGO_DEMO") == "1" }

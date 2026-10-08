@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {Hct,SchemeExpressive,MaterialDynamicColors,hexFromArgb,argbFromHex,sourceColorFromImageBytes} from '@material/material-color-utilities';
 const $=id=>document.getElementById(id);
-const preview=new URLSearchParams(location.search).has('preview');
+let preview=new URLSearchParams(location.search).has('preview');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let prefs={source:'catgirl',nsfw_mode:'Block NSFW',auto_reload_enabled:false,auto_reload_interval:5,danbooru_tags:''};
 let queuedReload=false;
@@ -44,5 +44,5 @@ $('apply-tags').onclick=async()=>{const raw=$('tags').value;if(await persist({da
 $('info').onclick=()=>{if(!picture)return;$('art-artist').textContent=picture.artist||'Unknown';$('art-link').textContent=picture.link||'No original source provided';$('open-link').disabled=!picture.link;openDialog('art-dialog')};$('open-link').onclick=()=>api()?.OpenArtist();$('about').onclick=()=>openDialog('about-dialog');$('quit').onclick=()=>api()?.Quit();
 window.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey){const k=e.key.toLowerCase();if(['r','s','q'].includes(k)){e.preventDefault();if(k==='q'){api()?.Quit();return}if(document.querySelector('dialog[open]'))return;k==='r'?reload():save()}}});
 reduced.addEventListener('change',()=>{reflect();if(busy)animateWave()});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>theme());
-async function boot(){theme();try{if(!preview){if(!api())throw 'Open this app using the desktop executable. Browser previews need ?preview=1.';prefs=await api().GetPreferences()}reflect();if(preview&&new URLSearchParams(location.search).get('preview')!=='empty'){display({data:'fixture.svg',artist:'Catgirl Go · original demo illustration',source:'catgirl',link:'',width:800,height:600,filename:'safe-demo.svg'})}else if(!preview)reload()}catch(e){reflect();toast(e)}}
+async function boot(){theme();try{if(!preview && api()?.DemoMode){preview=await api().DemoMode()}if(!preview){if(!api())throw 'Open this app using the desktop executable. Browser previews need ?preview=1.';prefs=await api().GetPreferences()}reflect();if(preview&&new URLSearchParams(location.search).get('preview')!=='empty'){display({data:'fixture.svg',artist:'Catgirl Go · original demo illustration',source:'catgirl',link:'',width:800,height:600,filename:'safe-demo.svg'})}else if(!preview)reload()}catch(e){reflect();toast(e)}}
 boot();

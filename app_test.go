@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -37,7 +38,7 @@ func TestDefaultsAndPreferences(t *testing.T) {
 		t.Fatal(p)
 	}
 	p.Interval = 0
-	p.Tags = "CAT_EARS loli -shota rating:explicit solo"
+	p.Tags = "CAT_EARS solo"
 	p, e := a.SetPreferences(p)
 	if e != nil {
 		t.Fatal(e)
@@ -82,13 +83,13 @@ func TestSourceQueries(t *testing.T) {
 						if q.Get("nsfw") != expected {
 							t.Fatal(q)
 						}
-						return reply(`{"images":[{"id":"safe123","artist":"Example","nsfw":false}]}`), nil
+						return reply(fmt.Sprintf(`{"images":[{"id":"safe123","artist":"Example","nsfw":%t,"tags":[]}]}`, mode == "Only NSFW")), nil
 					case "waifu":
 						expected := map[string]string{"Block NSFW": "False", "Only NSFW": "True", "Show everything": "All"}[mode]
 						if q.Get("IsNsfw") != expected {
 							t.Fatal(q)
 						}
-						return reply(`{"items":[{"id":42,"url":"https://example.com/safe.png","artists":[{"name":"Example"}],"source":"https://example.com/post"}]}`), nil
+						return reply(fmt.Sprintf(`{"items":[{"id":42,"url":"https://cdn.waifu.im/safe.png","isNsfw":%t,"tags":[],"artists":[{"name":"Example"}],"source":"https://example.com/post"}]}`, mode == "Only NSFW")), nil
 					default:
 						if q.Get("limit") != "1" || q.Get("random") != "true" || r.Header.Get("User-Agent") != userAgent {
 							t.Fatal(q)
@@ -96,7 +97,11 @@ func TestSourceQueries(t *testing.T) {
 						if mode == "Block NSFW" && !strings.Contains(q.Get("tags"), "rating:general") {
 							t.Fatal(q)
 						}
-						return reply(`[{"id":42,"file_url":"https://example.com/safe.png","tag_string":"cat_ears","tag_string_artist":"Example other","rating":"g"}]`), nil
+						rating := "g"
+						if mode == "Only NSFW" {
+							rating = "e"
+						}
+						return reply(fmt.Sprintf(`[{"id":42,"file_url":"https://cdn.donmai.us/safe.png","tag_string":"cat_ears","tag_string_artist":"Example other","rating":"%s"}]`, rating)), nil
 					}
 				})}
 				p := defaults()
@@ -132,7 +137,7 @@ func TestReloadAndPreserveOnFailure(t *testing.T) {
 	png.Encode(&buf, img)
 	a.client = &http.Client{Transport: mockTransport(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "/api/") {
-			return reply(`{"images":[{"id":"safe","artist":"Example"}]}`), nil
+			return reply(`{"images":[{"id":"safe","artist":"Example","nsfw":false,"tags":[]}]}`), nil
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(buf.Bytes()))}, nil
 	})}
@@ -155,11 +160,11 @@ func TestReloadAndPreserveOnFailure(t *testing.T) {
 func TestResponseLimitsAndErrors(t *testing.T) {
 	a := testApp(t)
 	a.client = &http.Client{Transport: mockTransport(func(r *http.Request) (*http.Response, error) { return reply("12345"), nil })}
-	if _, e := a.get(context.Background(), "https://example.com", 4); e == nil {
+	if _, e := a.get(context.Background(), "https://nekos.moe", 4); e == nil {
 		t.Fatal("limit not enforced")
 	}
 	a.client = &http.Client{Transport: mockTransport(func(r *http.Request) (*http.Response, error) { v := reply(""); v.StatusCode = 429; return v, nil })}
-	if _, e := a.get(context.Background(), "https://example.com", 4); e == nil {
+	if _, e := a.get(context.Background(), "https://nekos.moe", 4); e == nil {
 		t.Fatal("HTTP error ignored")
 	}
 	u, _ := url.Parse("https://example.com")
