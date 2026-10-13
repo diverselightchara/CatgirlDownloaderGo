@@ -6,9 +6,22 @@ import java.net.InetAddress
 class CoreTest {
     private fun reject(block: () -> Unit) = assertTrue("Accepted unsafe input", runCatching(block).isFailure)
     @Test fun tags() {
-        for (t in listOf("{solo}", "solo OR 1girl", "rating:explicit", "-rating:general", "~solo", "solo | nude", "(solo)", "lo_li", "-shota", "LOLICON", "loli*", "loli%20", "solo\nOR\n1girl", "source:https://evil.test", "solo,shota", "\\loli")) reject { Policy.parseTags(t) }
-        for (t in listOf("cat_ears solo", "-male 1girl", "", "long_hair")) assertEquals(t, Policy.parseTags(t))
+        for (t in listOf("{solo}", "solo OR 1girl", "rating:explicit", "-rating:general", "~solo", "solo | nude", "(solo)", "lo_li", "-shota", "LOLICON", "loli*", "loli%20", "solo\nOR\n1girl", "source:https://evil.test", "status:active", "is:sfw", "age:1", "rating:g", "-status:deleted", "foo:bar", "order:score:rating", "user:", "score:rating", "-or", "and", "not", "solo)", "(solo", "solo,shota", "\\loli")) reject { Policy.parseTags(t) }
+        for (t in listOf("cat_ears solo", "-male 1girl", "", "long_hair", "chara_(undertale)", "-chara_(undertale)", "k-on!", "artist.name", "girl's", "order:score", "score:>=10", "score:-5..10", "user:example_user", "fav:example_user", "-fav:example_user")) assertEquals(t, Policy.parseTags(t))
         reject { Policy.parseTags("x".repeat(2049)) }
+    }
+    @Test fun danbooruWarningsAndErrors() {
+        assertNull(Policy.danbooruTagLimitWarning("chara_(undertale)", "Block NSFW"))
+        assertNotNull(Policy.danbooruTagLimitWarning("cat_ears solo", "Block NSFW"))
+        assertNotNull(Policy.danbooruTagLimitWarning("cat_ears solo", "Only NSFW"))
+        assertNull(Policy.danbooruTagLimitWarning("cat_ears solo", "Show everything"))
+        assertNotNull(Policy.danbooruTagLimitWarning("cat_ears solo smile", "Show everything"))
+        assertTrue(Policy.danbooruSearchError("""{"message":"Too many tags"}""").contains("Too many tags"))
+        assertTrue(Policy.danbooruSearchError("<html>bad gateway</html>").contains("Try fewer tags"))
+        assertTrue(Policy.danbooruSearchError("""{"message":123}""").contains("Try fewer tags"))
+        assertTrue(Policy.danbooruSearchError("""{"message":"""" + "x".repeat(400) + """"}""").length <= 300)
+        val query = Policy.validateUrl(Policy.endpoint(Preferences(source = "danbooru", tags = "chara_(undertale) order:score"))).queryParameter("tags")
+        assertEquals("chara_(undertale) order:score rating:general", query)
     }
     private fun entry(source: String, flag: JsonElement?, tags: JsonElement?): JsonElement {
         val item = buildJsonObject {

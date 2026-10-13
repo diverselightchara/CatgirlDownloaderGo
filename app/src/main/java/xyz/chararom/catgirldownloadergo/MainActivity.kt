@@ -250,7 +250,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
     }
 
     if (settingsOpen) SettingsDialog(prefs, onDismiss = { settingsOpen = false }) { p, clear -> update(p, clear) }
-    if (sourceDialogOpen) DanbooruDialog(prefs.tags, onDismiss = { sourceDialogOpen = false }) { update(prefs.copy(tags = it), true) }
+    if (sourceDialogOpen) DanbooruDialog(prefs.tags, prefs.mode, onDismiss = { sourceDialogOpen = false }) { update(prefs.copy(tags = it), true) }
     if (artOpen) ArtDialog(picture?.artist, picture?.link, onDismiss = { artOpen = false })
     if (aboutOpen) AboutDialog(onDismiss = { aboutOpen = false })
 }
@@ -258,7 +258,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
 private fun friendly(e: Exception): String = when (e) {
     is java.net.UnknownHostException, is java.net.ConnectException -> "No connection. Check your network and try again."
     is java.net.SocketTimeoutException -> "The image source took too long to respond."
-    else -> e.message?.takeIf { it.length < 120 } ?: "Couldn't load an image. Try again."
+    else -> e.message?.takeIf { it.length <= 300 } ?: "Couldn't load an image. Try again."
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -303,16 +303,21 @@ private fun SettingsDialog(prefs: Preferences, onDismiss: () -> Unit, onChange: 
 }
 
 @Composable
-private fun DanbooruDialog(tags: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun DanbooruDialog(tags: String, mode: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(tags) }
     val validation = runCatching { Policy.parseTags(text) }
+    val warning = validation.getOrNull()?.let { Policy.danbooruTagLimitWarning(it, mode) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Danbooru Settings") },
         confirmButton = { TextButton(enabled = validation.isSuccess, onClick = { if (text.trim() != tags) onSave(text.trim()); onDismiss() }) { Text("Close") } },
         text = {
             OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Tags") },
-                placeholder = { Text("cat_ears solo") },
+                placeholder = { Text("chara_(undertale)") },
                 isError = validation.isFailure,
-                supportingText = { Text(if (validation.isFailure) "Only literal tags; rating overrides and moderated tags are blocked." else "Space-separated Danbooru tags.") }, modifier = Modifier.fillMaxWidth())
+                supportingText = { Text(
+                    validation.exceptionOrNull()?.message ?: warning
+                        ?: "Space-separated tags; order:, score:, user: and fav: are allowed.",
+                    color = if (validation.isFailure || warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                ) }, modifier = Modifier.fillMaxWidth())
         })
 }
 

@@ -44,8 +44,49 @@ object Policy {
     fun parseTags(tags: String): String {
         require(tags.length <= 2048) { "Search tags are too long" }
         val parts = tags.lowercase().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        require(parts.all { it.matches(Regex("-?[a-z0-9_]+")) && it !in setOf("or", "and", "not") && !forbidden(it) }) { "Use literal tags only; operators, rating overrides and moderated tags are rejected" }
+        require(parts.all { validSearchTerm(it) && !forbidden(it) }) {
+            "Use literal tags or order:, score:, user:, fav:; operators, rating overrides and moderated tags are blocked"
+        }
         return parts.joinToString(" ")
+    }
+    // Keep query syntax separate from punctuation in literal tag names.
+    private val literalTag = Regex("-?[a-z0-9_][a-z0-9_()'!.+/?@#$%&,;-]*")
+    private val nameValue = Regex("[a-z0-9_][a-z0-9_()'!.+-]*")
+    private val scoreValue = Regex("(?:>=?|<=?)?-?[0-9]+(?:\\.\\.-?[0-9]+)?")
+    private fun validSearchTerm(term: String): Boolean {
+        if (term.removePrefix("-") in setOf("or", "and", "not")) return false
+        if (':' !in term) {
+            var depth = 0
+            for (char in term) {
+                if (char == '(') depth++
+                if (char == ')' && --depth < 0) return false
+            }
+            return depth == 0 && literalTag.matches(term)
+        }
+        val pieces = term.removePrefix("-").split(':')
+        if (pieces.size != 2) return false
+        val (name, value) = pieces
+        return when (name) {
+            "order", "user", "fav" -> nameValue.matches(value)
+            "score" -> scoreValue.matches(value)
+            else -> false
+        }
+    }
+    fun danbooruTagLimitWarning(tags: String, mode: String): String? {
+        val count = parseTags(tags).split(' ').count { it.isNotEmpty() } +
+            if (mode == "Show everything") 0 else 1
+        return if (count > 2)
+            "This query has $count terms including the app's rating filter. Anonymous Danbooru searches are limited to 2 tags; some metatags may not count. If rejected, remove a tag."
+        else null
+    }
+    fun danbooruSearchError(body: String): String {
+        val message = runCatching {
+            val obj = Json.parseToJsonElement(body) as? JsonObject
+            (obj?.get("message") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        }.getOrNull()?.replace(Regex("[\\p{Cntrl}\\s]+"), " ")?.trim()?.take(240)
+        return "Danbooru couldn't run this search. " +
+            (message?.takeIf { it.isNotBlank() }
+                ?: "Try fewer tags; anonymous searches are limited to 2 tags.")
     }
     fun validate(p: Preferences): Preferences {
         require(p.source in sources) { "Unknown image source" }
@@ -199,6 +240,14 @@ class ImageRepository {
                     val next = url.resolve(it.header("Location") ?: error("Missing redirect location")) ?: error("Invalid redirect")
                     url = Policy.validateUrl(next.toString())
                 } else {
+                    if (it.code == 422 && url.host == "danbooru.donmai.us" && url.encodedPath == "/posts.json") {
+                        // Bound even error bodies before parsing; never display HTML error pages.
+                        val errorBody = it.body?.source()?.let { source ->
+                            source.request(4096)
+                            source.readUtf8(minOf(source.buffer.size, 4096L))
+                        }.orEmpty()
+                        throw IOException(Policy.danbooruSearchError(errorBody))
+                    }
                     check(it.code == 200) { "Source returned HTTP "+it.code }
                     val body = it.body ?: error("Empty response")
                     check(body.contentLength() <= limit) { "Response exceeds size limit" }
