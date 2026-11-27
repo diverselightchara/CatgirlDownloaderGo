@@ -21,6 +21,16 @@ class CoreTest {
         assertEquals(listOf("solo"), Policy.suggestionNames(Json.parseToJsonElement("""[{"name":"solo"},{"name":"shota"},{"name":"rating:explicit"}]""")))
         assertTrue(Policy.suggestionEndpoint("solo").contains("count"))
     }
+    @Test fun yandereRatingsAndHosts() {
+        for (mode in Policy.modes) for (rating in listOf("s", "q", "e", "g", "unknown")) for (tag in listOf("solo", "shota", "maid")) {
+            val json = Json.parseToJsonElement("""[{"id":1,"rating":"$rating","tags":"$tag","file_url":"https://files.yande.re/a.jpg"}]""")
+            val want = tag == "solo" && rating in setOf("s", "q", "e") && (mode == "Show everything" || mode == "Block NSFW" && rating == "s" || mode == "Only NSFW" && rating == "e")
+            assertEquals(want, runCatching { Policy.metadata("yandere", json, Preferences(source = "yandere", mode = mode, blacklist = "maid")) }.isSuccess)
+        }
+        assertEquals("files.yande.re", Policy.validateUrl("https://files.yande.re/a.jpg").host)
+        reject { Policy.validateUrl("https://other.yande.re/a.jpg") }
+        assertTrue(Policy.validateUrl(Policy.endpoint(Preferences(source = "yandere"))).queryParameter("tags")!!.contains("rating:s"))
+    }
     @Test fun tags() {
         for (t in listOf("{solo}", "solo OR 1girl", "rating:explicit", "-rating:general", "~solo", "solo | nude", "(solo)", "lo_li", "-shota", "LOLICON", "loli*", "loli%20", "solo\nOR\n1girl", "source:https://evil.test", "status:active", "is:sfw", "age:1", "rating:g", "-status:deleted", "foo:bar", "order:score:rating", "user:", "score:rating", "-or", "and", "not", "solo)", "(solo", "solo,shota", "\\loli")) reject { Policy.parseTags(t) }
         for (t in listOf("cat_ears solo", "-male 1girl", "", "long_hair", "chara_(undertale)", "-chara_(undertale)", "k-on!", "artist.name", "girl's", "order:score", "score:>=10", "score:-5..10", "user:example_user", "fav:example_user", "-fav:example_user")) assertEquals(t, Policy.parseTags(t))

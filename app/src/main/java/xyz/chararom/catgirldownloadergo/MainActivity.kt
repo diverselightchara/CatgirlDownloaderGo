@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val SOURCES = listOf("catgirl" to "Catgirl", "waifu" to "Waifu", "danbooru" to "Danbooru", "kitsune" to "Kitsune")
+private val SOURCES = listOf("catgirl" to "Catgirl", "waifu" to "Waifu", "danbooru" to "Danbooru", "kitsune" to "Kitsune", "yandere" to "Yande.re")
 private val NSFW_MODES = listOf("Show everything", "Only NSFW", "Block NSFW")
 
 private val SaveIcon: ImageVector = ImageVector.Builder("Save", 24.dp, 24.dp, 24f, 24f).apply {

@@ -34,9 +34,9 @@ object Policy {
     const val MAX_IMAGE = 32 * 1024 * 1024
     const val MAX_METADATA = 2 * 1024 * 1024
     const val MAX_PIXELS = 40_000_000L
-    val sources = listOf("catgirl", "waifu", "danbooru", "kitsune")
+    val sources = listOf("catgirl", "waifu", "danbooru", "kitsune", "yandere")
     val modes = listOf("Block NSFW", "Only NSFW", "Show everything")
-    private val hosts = setOf("nekos.moe", "waifu-api-031n.onrender.com", "waifu-cdn.waifu-api.workers.dev", "cdn.waifu.im", "danbooru.donmai.us", "cdn.donmai.us", "nekos.best")
+    private val hosts = setOf("nekos.moe", "waifu-api-031n.onrender.com", "waifu-cdn.waifu-api.workers.dev", "cdn.waifu.im", "danbooru.donmai.us", "cdn.donmai.us", "nekos.best", "yande.re", "files.yande.re")
     fun forbidden(tags: String): Boolean = tags.lowercase().split(Regex("\\s+")).any {
         val compact = it.replace(Regex("[^a-z0-9]"), "")
         compact.contains("loli") || compact.contains("shota")
@@ -158,7 +158,7 @@ object Policy {
             .addQueryParameter("search[name_matches]", "$word*").addQueryParameter("search[order]", "count").addQueryParameter("limit", "10").build().toString()
     }
     fun metadata(source: String, json: JsonElement, p: Preferences): Metadata {
-        if (source == "danbooru" && json is JsonArray && json.size > 1) {
+        if (source in setOf("danbooru", "yandere") && json is JsonArray && json.size > 1) {
             for (item in json) {
                 try { return metadata(source, JsonArray(listOf(item)), p) }
                 catch (_: IllegalArgumentException) {} catch (_: IllegalStateException) {}
@@ -170,7 +170,7 @@ object Policy {
         val i = when(source) {
             "catgirl" -> ((json as? JsonObject)?.get("images") as? JsonArray)?.firstOrNull()
             "waifu" -> ((json as? JsonObject)?.get("items") as? JsonArray)?.firstOrNull()
-            "danbooru" -> (json as? JsonArray)?.firstOrNull()
+            "danbooru", "yandere" -> (json as? JsonArray)?.firstOrNull()
             "kitsune" -> ((json as? JsonObject)?.get("results") as? JsonArray)?.firstOrNull()
             else -> null
         } as? JsonObject ?: error("No images found")
@@ -197,16 +197,19 @@ object Policy {
                 artist = (artists?.firstOrNull() as? JsonObject)?.let { string(it, "name", false) } ?: ""
                 "waifu.im_"
             }
-            "danbooru" -> {
-                val t = string(i, "tag_string")
-                val r = string(i, "rating")
+            "danbooru", "yandere" -> {
+                val t = string(i, if (source == "yandere") "tags" else "tag_string")
+                val rawRating = string(i, "rating")
+                // Yande.re safe=s; Danbooru safe/general=g (s there means sensitive).
+                val r = if (source == "yandere" && rawRating == "s") "g" else rawRating
+                require(source != "yandere" || rawRating in setOf("s", "q", "e")) { "Invalid rating" }
                 require(t.isNotBlank() && !blocked(t, p) && r in setOf("g", "q", "s", "e") &&
                     (p.mode == "Show everything" || (p.mode == "Block NSFW" && r == "g") || (p.mode == "Only NSFW" && r == "e"))) { "Image blocked by moderation" }
                 id = (i["id"] as? JsonPrimitive)?.takeIf { !it.isString && it.longOrNull != null }?.content ?: error("Invalid image ID")
                 url = string(i, "file_url")
-                link = "https://danbooru.donmai.us/posts/$id"
+                link = if (source == "yandere") "https://yande.re/post/show/$id" else "https://danbooru.donmai.us/posts/$id"
                 artist = string(i, "tag_string_artist", false).trim().split(Regex("\\s+")).firstOrNull() ?: ""
-                "danbooru_"
+                if (source == "yandere") "yandere_" else "danbooru_"
             }
             "kitsune" -> {
                 // nekos.best only serves SFW art, so "Only NSFW" has nothing to show.
@@ -222,7 +225,7 @@ object Policy {
             else -> error("Unknown source")
         }
         validateUrl(url)
-        if (source == "danbooru") require(URI(url).path.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp")) { "Unsupported media format" }
+        if (source in setOf("danbooru", "yandere")) require(URI(url).path.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp")) { "Unsupported media format" }
         return Metadata(url, prefix + id.replace(Regex("[^a-zA-Z0-9_-]"), ""), artist, if (safeLink(link)) link else "")
     }
     fun endpoint(p: Preferences): String {
@@ -233,6 +236,8 @@ object Policy {
             "catgirl" -> "https://nekos.moe/api/v1/random/image" + when(v.mode) { "Block NSFW" -> "?nsfw=false"; "Only NSFW" -> "?nsfw=true"; else -> "" }
             "waifu" -> "https://waifu-api-031n.onrender.com/images?IsNsfw=" + when(v.mode) { "Block NSFW" -> "False"; "Only NSFW" -> "True"; else -> "All" } + blacklistTags(v.blacklist).joinToString("") { "&ExcludedTags=" + it }
             "kitsune" -> "https://nekos.best/api/v2/kitsune"
+            "yandere" -> "https://yande.re/post.json".toHttpUrl().newBuilder().addQueryParameter("limit", "20")
+                .addQueryParameter("tags", (v.tags + " " + blacklistTags(v.blacklist).joinToString(" ") { "-$it" } + " order:random" + when(v.mode) { "Block NSFW" -> " rating:s"; "Only NSFW" -> " rating:e"; else -> "" }).trim().replace(Regex("\\s+"), " ")).build().toString()
             else -> "https://danbooru.donmai.us/posts.json".toHttpUrl().newBuilder().addQueryParameter("limit", "20").addQueryParameter("random", "true").addQueryParameter("tags", (v.tags + " " + blacklistTags(v.blacklist).take((2 - v.tags.split(" ").count { it.isNotBlank() } - if (v.mode == "Show everything") 0 else 1).coerceAtLeast(0)).joinToString(" ") { "-$it" } + when(v.mode) { "Block NSFW" -> " rating:general"; "Only NSFW" -> " rating:explicit"; else -> "" }).trim().replace(Regex("\\s+"), " ")).build().toString()
         }
     }
@@ -321,7 +326,7 @@ class ImageRepository {
             val v = Policy.validate(p)
             val meta = withTimeout(40_000) {
                 var result: Metadata? = null
-                repeat(if (v.source == "danbooru") 1 else 4) {
+                repeat(if (v.source in setOf("danbooru", "yandere")) 1 else 4) {
                     if (result == null) {
                         val json = Json.parseToJsonElement(get(Policy.endpoint(v), Policy.MAX_METADATA).toString(Charsets.UTF_8))
                         try { result = Policy.metadata(v.source, json, v) } catch (e: IllegalArgumentException) { if (it == 3) throw e }
