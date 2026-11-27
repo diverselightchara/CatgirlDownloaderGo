@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class Preferences(val source: String = "catgirl", val mode: String = "Block NSFW", val auto: Boolean = false, val interval: Int = 5, val tags: String = "")
+data class Preferences(val source: String = "catgirl", val mode: String = "Block NSFW", val auto: Boolean = false, val interval: Int = 5, val tags: String = "", val blacklist: String = "")
 data class Picture(val bytes: ByteArray, val bitmap: Bitmap, val filename: String, val mime: String, val artist: String, val link: String, val source: String)
 data class Metadata(val imageUrl: String, val filename: String, val artist: String, val link: String)
 
@@ -88,10 +88,18 @@ object Policy {
             (message?.takeIf { it.isNotBlank() }
                 ?: "Try fewer tags; anonymous searches are limited to 2 tags.")
     }
+    fun blacklistTags(text: String): Set<String> {
+        require(text.length <= 2048) { "Blacklist is too long" }
+        val tags = text.lowercase().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        require(tags.all { it.matches(Regex("[a-z0-9_]+")) && it !in setOf("or", "and", "not") }) { "Use space-separated literal blacklist tags" }
+        return tags.toSet()
+    }
+    fun conflicts(p: Preferences): Boolean = parseTags(p.tags).split(" ").any { it in blacklistTags(p.blacklist) }
+    private fun blocked(tags: String, p: Preferences): Boolean = forbidden(tags) || tags.lowercase().split(Regex("\\s+")).any { it in blacklistTags(p.blacklist) }
     fun validate(p: Preferences): Preferences {
         require(p.source in sources) { "Unknown image source" }
         require(p.mode in modes) { "Unknown content mode" }
-        return p.copy(interval = p.interval.coerceIn(1, 3600), tags = parseTags(p.tags))
+        return p.copy(interval = p.interval.coerceIn(1, 3600), tags = parseTags(p.tags), blacklist = blacklistTags(p.blacklist).joinToString(" "))
     }
     fun allowedMode(mode: String, nsfw: Boolean?): Boolean = nsfw != null && when(mode) {
         "Block NSFW" -> !nsfw
@@ -156,7 +164,7 @@ object Policy {
         var id = ""
         val prefix = when(source) {
             "catgirl" -> {
-                require(allowedMode(p.mode, flag(i, "nsfw")) && !forbidden(tags(i, false))) { "Image blocked by moderation" }
+                require(allowedMode(p.mode, flag(i, "nsfw")) && !blocked(tags(i, false), p)) { "Image blocked by moderation" }
                 id = string(i, "id")
                 require(id.matches(Regex("[a-zA-Z0-9_-]+"))) { "Invalid image ID" }
                 artist = string(i, "artist", false)
@@ -165,7 +173,7 @@ object Policy {
                 "nekos.moe_"
             }
             "waifu" -> {
-                require(allowedMode(p.mode, flag(i, "isNsfw")) && !forbidden(tags(i, true))) { "Image blocked by moderation" }
+                require(allowedMode(p.mode, flag(i, "isNsfw")) && !blocked(tags(i, true), p)) { "Image blocked by moderation" }
                 id = (i["id"] as? JsonPrimitive)?.takeIf { !it.isString && it.longOrNull != null }?.content ?: error("Invalid image ID")
                 url = string(i, "url")
                 link = string(i, "source", false)
@@ -176,7 +184,7 @@ object Policy {
             "danbooru" -> {
                 val t = string(i, "tag_string")
                 val r = string(i, "rating")
-                require(t.isNotBlank() && !forbidden(t) && r in setOf("g", "q", "s", "e") &&
+                require(t.isNotBlank() && !blocked(t, p) && r in setOf("g", "q", "s", "e") &&
                     (p.mode == "Show everything" || (p.mode == "Block NSFW" && r == "g") || (p.mode == "Only NSFW" && r == "e"))) { "Image blocked by moderation" }
                 id = (i["id"] as? JsonPrimitive)?.takeIf { !it.isString && it.longOrNull != null }?.content ?: error("Invalid image ID")
                 url = string(i, "file_url")
@@ -186,6 +194,7 @@ object Policy {
             }
             "kitsune" -> {
                 // nekos.best only serves SFW art, so "Only NSFW" has nothing to show.
+                require(p.blacklist.isBlank()) { "Kitsune has no moderation tags to apply your blacklist" }
                 require(p.mode != "Only NSFW") { "Kitsune only has SFW images" }
                 url = string(i, "url")
                 id = url.substringAfterLast('/').substringBeforeLast('.')
@@ -201,11 +210,12 @@ object Policy {
     }
     fun endpoint(p: Preferences): String {
         val v = validate(p)
+        require(!conflicts(v)) { "Search tags conflict with the blacklist" }
         return when(v.source) {
             "catgirl" -> "https://nekos.moe/api/v1/random/image" + when(v.mode) { "Block NSFW" -> "?nsfw=false"; "Only NSFW" -> "?nsfw=true"; else -> "" }
-            "waifu" -> "https://waifu-api-031n.onrender.com/images?IsNsfw=" + when(v.mode) { "Block NSFW" -> "False"; "Only NSFW" -> "True"; else -> "All" }
+            "waifu" -> "https://waifu-api-031n.onrender.com/images?IsNsfw=" + when(v.mode) { "Block NSFW" -> "False"; "Only NSFW" -> "True"; else -> "All" } + blacklistTags(v.blacklist).joinToString("") { "&ExcludedTags=" + it }
             "kitsune" -> "https://nekos.best/api/v2/kitsune"
-            else -> "https://danbooru.donmai.us/posts.json".toHttpUrl().newBuilder().addQueryParameter("limit", "1").addQueryParameter("random", "true").addQueryParameter("tags", (v.tags + when(v.mode) { "Block NSFW" -> " rating:general"; "Only NSFW" -> " rating:explicit"; else -> "" }).trim()).build().toString()
+            else -> "https://danbooru.donmai.us/posts.json".toHttpUrl().newBuilder().addQueryParameter("limit", "1").addQueryParameter("random", "true").addQueryParameter("tags", (v.tags + " " + blacklistTags(v.blacklist).take((2 - v.tags.split(" ").count { it.isNotBlank() } - if (v.mode == "Show everything") 0 else 1).coerceAtLeast(0)).joinToString(" ") { "-$it" } + when(v.mode) { "Block NSFW" -> " rating:general"; "Only NSFW" -> " rating:explicit"; else -> "" }).trim().replace(Regex("\\s+"), " ")).build().toString()
         }
     }
 }
@@ -213,11 +223,11 @@ object Policy {
 class SettingsStore(context: Context) {
     private val store = context.applicationContext.getSharedPreferences("preferences", Context.MODE_PRIVATE)
     @Synchronized fun read(): Preferences = runCatching {
-        Policy.validate(Preferences(store.getString("source", "catgirl") ?: "catgirl", store.getString("mode", "Block NSFW") ?: "Block NSFW", store.getBoolean("auto", false), store.getInt("interval", 5), store.getString("tags", "") ?: ""))
+        Policy.validate(Preferences(store.getString("source", "catgirl") ?: "catgirl", store.getString("mode", "Block NSFW") ?: "Block NSFW", store.getBoolean("auto", false), store.getInt("interval", 5), store.getString("tags", "") ?: "", store.getString("blacklist", "") ?: ""))
     }.getOrElse { Preferences() }
     @Synchronized fun write(p: Preferences): Preferences {
         val v = Policy.validate(p)
-        check(store.edit().putString("source", v.source).putString("mode", v.mode).putBoolean("auto", v.auto).putInt("interval", v.interval).putString("tags", v.tags).commit()) { "Could not save preferences" }
+        check(store.edit().putString("source", v.source).putString("mode", v.mode).putBoolean("auto", v.auto).putInt("interval", v.interval).putString("tags", v.tags).putString("blacklist", v.blacklist).commit()) { "Could not save preferences" }
         return v
     }
 }
@@ -290,10 +300,10 @@ class ImageRepository {
             val v = Policy.validate(p)
             val meta = withTimeout(40_000) {
                 var result: Metadata? = null
-                repeat(if (v.source == "danbooru") 5 else 1) {
+                repeat(4) {
                     if (result == null) {
                         val json = Json.parseToJsonElement(get(Policy.endpoint(v), Policy.MAX_METADATA).toString(Charsets.UTF_8))
-                        try { result = Policy.metadata(v.source, json, v) } catch (e: IllegalArgumentException) { if (v.source != "danbooru") throw e }
+                        try { result = Policy.metadata(v.source, json, v) } catch (e: IllegalArgumentException) { if (it == 3) throw e }
                     }
                 }
                 result ?: error("No suitable image found")

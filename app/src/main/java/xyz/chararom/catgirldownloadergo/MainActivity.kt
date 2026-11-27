@@ -101,6 +101,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
     var categoryOpen by remember { mutableStateOf(screen == "category") }
     var settingsOpen by remember { mutableStateOf(screen == "settings") }
     var sourceDialogOpen by remember { mutableStateOf(false) }
+    var conflictOpen by remember { mutableStateOf(false) }
     var artOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
 
@@ -135,6 +136,9 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
     }
 
     fun update(p: Preferences, clear: Boolean) {
+        if (runCatching { Policy.conflicts(p) }.getOrDefault(false)) {
+            prefs = store.write(prefs.copy(auto = false)); conflictOpen = true; return
+        }
         try { prefs = store.write(p) }
         catch (e: Exception) { scope.launch { snackbar.showSnackbar(friendly(e)) }; return }
         if (clear && !fixture) {
@@ -249,6 +253,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
         }
     }
 
+    if (conflictOpen) AlertDialog(onDismissRequest = { conflictOpen = false }, title = { Text("Tag conflict") }, text = { Text("A search tag is also blacklisted. Change one before saving. Auto reload has been disabled.") }, confirmButton = { TextButton(onClick = { conflictOpen = false }) { Text("OK") } })
     if (settingsOpen) SettingsDialog(prefs, onDismiss = { settingsOpen = false }) { p, clear -> update(p, clear) }
     if (sourceDialogOpen) DanbooruDialog(prefs.tags, prefs.mode, onDismiss = { sourceDialogOpen = false }) { update(prefs.copy(tags = it), true) }
     if (artOpen) ArtDialog(picture?.artist, picture?.link, onDismiss = { artOpen = false })
@@ -265,6 +270,7 @@ private fun friendly(e: Exception): String = when (e) {
 @Composable
 private fun SettingsDialog(prefs: Preferences, onDismiss: () -> Unit, onChange: (Preferences, Boolean) -> Unit) {
     var modeOpen by remember { mutableStateOf(false) }
+    var blacklist by remember { mutableStateOf(prefs.blacklist) }
     var intervalText by remember { mutableStateOf(prefs.interval.toString()) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Settings") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
@@ -295,6 +301,11 @@ private fun SettingsDialog(prefs: Preferences, onDismiss: () -> Unit, onChange: 
                         intervalText = t.filter { it.isDigit() }.take(4)
                         intervalText.toIntOrNull()?.takeIf { it in 1..3600 }?.let { onChange(prefs.copy(interval = it), false) }
                     }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = blacklist, onValueChange = { blacklist = it },
+                    label = { Text("Blacklisted tags") }, supportingText = { Text("Space-separated tags. Tagless sources cannot enforce a blacklist.") },
+                    isError = runCatching { Policy.blacklistTags(blacklist) }.isFailure, modifier = Modifier.fillMaxWidth())
+                TextButton(enabled = runCatching { Policy.blacklistTags(blacklist) }.isSuccess,
+                    onClick = { onChange(prefs.copy(blacklist = blacklist), true) }) { Text("Apply blacklist") }
                 if (prefs.source == "danbooru") Text(
                     "Source-specific settings are available via the gear icon next to the source selector in the toolbar.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

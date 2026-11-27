@@ -5,6 +5,14 @@ import org.junit.Test
 import java.net.InetAddress
 class CoreTest {
     private fun reject(block: () -> Unit) = assertTrue("Accepted unsafe input", runCatching(block).isFailure)
+    @Test fun blacklist() {
+        assertEquals(setOf("maid", "loli"), Policy.blacklistTags("MAID loli maid"))
+        reject { Policy.blacklistTags("rating:general") }
+        assertTrue(Policy.conflicts(Preferences(tags = "solo", blacklist = "solo")))
+        assertFalse(Policy.conflicts(Preferences(tags = "-solo", blacklist = "solo")))
+        reject { Policy.metadata("waifu", entry("waifu", JsonPrimitive(false), JsonArray(listOf(JsonPrimitive("maid")))), Preferences(source = "waifu", blacklist = "maid")) }
+        assertTrue(Policy.endpoint(Preferences(source = "waifu", blacklist = "maid")).contains("ExcludedTags=maid"))
+    }
     @Test fun tags() {
         for (t in listOf("{solo}", "solo OR 1girl", "rating:explicit", "-rating:general", "~solo", "solo | nude", "(solo)", "lo_li", "-shota", "LOLICON", "loli*", "loli%20", "solo\nOR\n1girl", "source:https://evil.test", "status:active", "is:sfw", "age:1", "rating:g", "-status:deleted", "foo:bar", "order:score:rating", "user:", "score:rating", "-or", "and", "not", "solo)", "(solo", "solo,shota", "\\loli")) reject { Policy.parseTags(t) }
         for (t in listOf("cat_ears solo", "-male 1girl", "", "long_hair", "chara_(undertale)", "-chara_(undertale)", "k-on!", "artist.name", "girl's", "order:score", "score:>=10", "score:-5..10", "user:example_user", "fav:example_user", "-fav:example_user")) assertEquals(t, Policy.parseTags(t))
