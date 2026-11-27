@@ -5,12 +5,15 @@ android {
  defaultConfig { applicationId 'xyz.chararom.catgirldownloadergo'; minSdk 29; targetSdk 37; versionCode 1; versionName '0.1.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
  signingConfigs {
   release {
-   def keyPath = System.getenv('CATGIRLGO_KEYSTORE')
+   def props = new Properties()
+   def propsFile = rootProject.file('keystore.properties')
+   if (propsFile.exists()) propsFile.withInputStream { props.load(it) }
+   def keyPath = props.getProperty('storeFile') ?: System.getenv('CATGIRLGO_KEYSTORE')
    if (keyPath) {
     storeFile file(keyPath)
-    storePassword System.getenv('CATGIRLGO_STORE_PASSWORD')
-    keyAlias 'catgirlgo'
-    keyPassword System.getenv('CATGIRLGO_KEY_PASSWORD')
+    storePassword props.getProperty('storePassword') ?: System.getenv('CATGIRLGO_STORE_PASSWORD')
+    keyAlias props.getProperty('keyAlias') ?: 'catgirlgo'
+    keyPassword props.getProperty('keyPassword') ?: System.getenv('CATGIRLGO_KEY_PASSWORD')
    }
   }
  }
