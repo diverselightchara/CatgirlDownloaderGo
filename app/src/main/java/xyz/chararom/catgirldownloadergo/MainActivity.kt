@@ -137,6 +137,8 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, appLock: LockingActivi
     var settingsOpen by remember { mutableStateOf(screen == "settings") }
     var sourceDialogOpen by remember { mutableStateOf(false) }
     var conflictOpen by remember { mutableStateOf(false) }
+    var wallpaperFallback by remember { mutableStateOf<Picture?>(null) }
+    var wallpaperBusy by remember { mutableStateOf(false) }
     var artOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
 
@@ -257,6 +259,26 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, appLock: LockingActivi
                             Icon(Icons.Filled.Menu, contentDescription = "Menu")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Set as wallpaper") },
+                                enabled = picture?.let { wallpaperEligible(it.mime) } == true && !wallpaperBusy && !loading,
+                                leadingIcon = { Icon(Icons.Filled.Wallpaper, null) },
+                                onClick = {
+                                    menuOpen = false
+                                    val selected = picture ?: return@DropdownMenuItem
+                                    scope.launch {
+                                        wallpaperBusy = true
+                                        try {
+                                            val intent = nativeWallpaperIntent(ctx, selected)
+                                            try { ctx.startActivity(intent) }
+                                            catch (_: android.content.ActivityNotFoundException) { wallpaperFallback = selected }
+                                            catch (_: IllegalArgumentException) { wallpaperFallback = selected }
+                                            catch (_: SecurityException) { wallpaperFallback = selected }
+                                        } catch (e: CancellationException) { throw e }
+                                        catch (_: IllegalArgumentException) { wallpaperFallback = selected }
+                                        catch (e: Exception) { snackbar.showSnackbar("Couldn't prepare wallpaper. " + friendly(e)) }
+                                        finally { wallpaperBusy = false }
+                                    }
+                                })
                             DropdownMenuItem(text = { Text("About Art") }, enabled = hasImage,
                                 leadingIcon = { Icon(Icons.Filled.Face, null) },
                                 onClick = { menuOpen = false; artOpen = true })
@@ -291,6 +313,26 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, appLock: LockingActivi
         }
     }
 
+    wallpaperFallback?.let { selected ->
+        AlertDialog(onDismissRequest = { if (!wallpaperBusy) wallpaperFallback = null },
+            title = { Text("Set wallpaper") },
+            text = {
+                Column {
+                    Text("The system wallpaper preview is unavailable. Choose where to apply this image.")
+                    listOf("Home", "Lock screen", "Both").forEach { target ->
+                        TextButton(enabled = !wallpaperBusy, onClick = {
+                            scope.launch {
+                                wallpaperBusy = true
+                                try { applyWallpaper(ctx, selected, target); wallpaperFallback = null; snackbar.showSnackbar("Wallpaper set") }
+                                catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { snackbar.showSnackbar("Couldn't set wallpaper. " + friendly(e)) }
+                                finally { wallpaperBusy = false }
+                            }
+                        }) { Text(target) }
+                    }
+                }
+            }, confirmButton = { TextButton(enabled = !wallpaperBusy, onClick = { wallpaperFallback = null }) { Text("Cancel") } })
+    }
     if (conflictOpen) AlertDialog(onDismissRequest = { conflictOpen = false }, title = { Text("Tag conflict") }, text = { Text("A search tag is also blacklisted. Change one before saving. Auto reload has been disabled.") }, confirmButton = { TextButton(onClick = { conflictOpen = false }) { Text("OK") } })
     if (settingsOpen) SettingsDialog(prefs, appLock, onDismiss = { settingsOpen = false }) { p, clear -> update(p, clear) }
     if (sourceDialogOpen) DanbooruDialog(prefs.tags, prefs.mode, repo, onError = { message -> scope.launch { snackbar.showSnackbar(message) } }, onDismiss = { sourceDialogOpen = false }) { update(prefs.copy(tags = it), true) }

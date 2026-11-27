@@ -80,3 +80,14 @@ AndroidX BiometricPrompt uses BIOMETRIC_STRONG | DEVICE_CREDENTIAL. Android 10 d
 not support that combination, so its strong biometric prompt offers a screen-lock
 fallback using Android's credential confirmation activity; devices without strong
 biometrics go straight to that credential confirmation. No app PIN is stored.
+
+### Wallpaper
+
+The current static image (or first GIF/WebP frame) can be sent to Android's native
+wallpaper preview with a temporary private FileProvider URI and read grant. The
+system preview controls cropping and destination. If no compatible native setter
+is available, the app asks Home / Lock screen / Both before applying via
+WallpaperManager. Videos are disabled. Decoding/writing/applying run off the main
+thread. The SET_WALLPAPER normal permission supports that fallback; no runtime
+permission or storage permission is requested. Only the dedicated wallpaper
+cache directory is shared, not arbitrary app files.
