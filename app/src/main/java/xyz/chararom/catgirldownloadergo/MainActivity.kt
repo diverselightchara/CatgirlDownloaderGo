@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -288,7 +289,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, appLock: LockingActivi
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text("About Catgirl Downloader") }, leadingIcon = { Icon(Icons.Outlined.Info, null) },
                                 onClick = { menuOpen = false; aboutOpen = true })
-                            DropdownMenuItem(text = { Text("Quit") }, leadingIcon = { Icon(Icons.Filled.ExitToApp, null) },
+                            DropdownMenuItem(text = { Text("Quit") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) },
                                 onClick = { menuOpen = false; onQuit() })
                         }
                     }
