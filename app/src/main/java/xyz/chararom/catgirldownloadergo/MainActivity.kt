@@ -29,6 +29,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -76,13 +78,26 @@ private val SaveIcon: ImageVector = ImageVector.Builder("Save", 24.dp, 24.dp, 24
     }
 }.build()
 
-class MainActivity : ComponentActivity() {
+class MainActivity : LockingActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val fixture = BuildConfig.DEBUG && intent.getBooleanExtra("fixture", false)
         val screen = if (BuildConfig.DEBUG) intent.getStringExtra("screen") else null
-        setContent { AppTheme { CatgirlApp(fixture, screen, onQuit = { finish() }) } }
+        setContent { AppTheme {
+            if (lockEnabled && !unlocked) {
+                LaunchedEffect(Unit) { authenticate() }
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.Lock, contentDescription = null)
+                        Text("Catgirl Downloader is locked", style = MaterialTheme.typography.titleLarge)
+                        if (lockMessage.isNotEmpty()) Text(lockMessage)
+                        Button(onClick = { authenticate() }, enabled = lockAvailable) { Text("Unlock") }
+                        if (!lockAvailable) Text("Set a device PIN, pattern or password in Android Settings first.")
+                    }
+                }
+            } else CatgirlApp(fixture, screen, this, onQuit = { finish() })
+        } }
     }
 }
 
@@ -103,7 +118,7 @@ private fun AppTheme(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
+private fun CatgirlApp(fixture: Boolean, screen: String?, appLock: LockingActivity, onQuit: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { SettingsStore(ctx) }
@@ -277,7 +292,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
     }
 
     if (conflictOpen) AlertDialog(onDismissRequest = { conflictOpen = false }, title = { Text("Tag conflict") }, text = { Text("A search tag is also blacklisted. Change one before saving. Auto reload has been disabled.") }, confirmButton = { TextButton(onClick = { conflictOpen = false }) { Text("OK") } })
-    if (settingsOpen) SettingsDialog(prefs, onDismiss = { settingsOpen = false }) { p, clear -> update(p, clear) }
+    if (settingsOpen) SettingsDialog(prefs, appLock, onDismiss = { settingsOpen = false }) { p, clear -> update(p, clear) }
     if (sourceDialogOpen) DanbooruDialog(prefs.tags, prefs.mode, repo, onError = { message -> scope.launch { snackbar.showSnackbar(message) } }, onDismiss = { sourceDialogOpen = false }) { update(prefs.copy(tags = it), true) }
     if (artOpen) ArtDialog(picture?.artist, picture?.link, onDismiss = { artOpen = false })
     if (aboutOpen) AboutDialog(onDismiss = { aboutOpen = false })
@@ -291,14 +306,30 @@ private fun friendly(e: Exception): String = when (e) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsDialog(prefs: Preferences, onDismiss: () -> Unit, onChange: (Preferences, Boolean) -> Unit) {
+private fun SettingsDialog(prefs: Preferences, appLock: LockingActivity, onDismiss: () -> Unit, onChange: (Preferences, Boolean) -> Unit) {
     var modeOpen by remember { mutableStateOf(false) }
     var blacklist by remember { mutableStateOf(prefs.blacklist) }
     var intervalText by remember { mutableStateOf(prefs.interval.toString()) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Settings") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Privacy", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("App lock", modifier = Modifier.weight(1f))
+                    Switch(checked = appLock.lockEnabled, enabled = appLock.lockAvailable,
+                        onCheckedChange = { appLock.changeLockEnabled(it) })
+                }
+                if (!appLock.lockAvailable) Text("Set a device PIN, pattern or password in Android Settings to use app lock.")
+                if (appLock.lockMessage.isNotEmpty()) Text(appLock.lockMessage)
+                if (appLock.lockEnabled) {
+                    Text("Lock after returning from background")
+                    Row {
+                        listOf(0L to "Immediately", 30_000L to "30s", 300_000L to "5min").forEach { (timeout, label) ->
+                            FilterChip(selected = appLock.lockTimeout == timeout, onClick = { appLock.changeLockTimeout(timeout) }, label = { Text(label) })
+                        }
+                    }
+                }
                 Text("Images", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 HorizontalDivider()
                 ExposedDropdownMenuBox(expanded = modeOpen, onExpandedChange = { modeOpen = it }) {

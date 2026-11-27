@@ -67,3 +67,16 @@ Feature credits: blacklist behaviour ports ideas from upstream PR #18 by n0bcode
 Danbooru batching and autocomplete port PR #23 ideas by Radinux. Yande.re addresses
 upstream issue #26. Android media playback uses AndroidX Media3 (Apache-2.0) and
 platform ImageDecoder (Android 10+).
+
+### Optional app lock
+
+App lock is off by default. Enabling requires a successful strong biometric or
+Android device credential authentication. Cold starts always lock; the background
+timeout can be Immediately, 30 seconds (default), or 5 minutes. While locked, the
+browsing composition and its image requests do not exist. FLAG_SECURE prevents
+screenshots/recents previews for the entire time app lock is enabled.
+A device PIN, pattern or password must already be enrolled. On Android 11+ the
+AndroidX BiometricPrompt uses BIOMETRIC_STRONG | DEVICE_CREDENTIAL. Android 10 does
+not support that combination, so its strong biometric prompt offers a screen-lock
+fallback using Android's credential confirmation activity; devices without strong
+biometrics go straight to that credential confirmation. No app PIN is stored.
