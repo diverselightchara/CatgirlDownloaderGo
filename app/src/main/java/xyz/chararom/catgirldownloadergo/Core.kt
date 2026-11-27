@@ -34,9 +34,9 @@ object Policy {
     const val MAX_IMAGE = 32 * 1024 * 1024
     const val MAX_METADATA = 2 * 1024 * 1024
     const val MAX_PIXELS = 40_000_000L
-    val sources = listOf("catgirl", "waifu", "danbooru")
+    val sources = listOf("catgirl", "waifu", "danbooru", "kitsune")
     val modes = listOf("Block NSFW", "Only NSFW", "Show everything")
-    private val hosts = setOf("nekos.moe", "waifu-api-031n.onrender.com", "waifu-cdn.waifu-api.workers.dev", "cdn.waifu.im", "danbooru.donmai.us", "cdn.donmai.us")
+    private val hosts = setOf("nekos.moe", "waifu-api-031n.onrender.com", "waifu-cdn.waifu-api.workers.dev", "cdn.waifu.im", "danbooru.donmai.us", "cdn.donmai.us", "nekos.best")
     fun forbidden(tags: String): Boolean = tags.lowercase().split(Regex("\\s+")).any {
         val compact = it.replace(Regex("[^a-z0-9]"), "")
         compact.contains("loli") || compact.contains("shota")
@@ -147,6 +147,7 @@ object Policy {
             "catgirl" -> ((json as? JsonObject)?.get("images") as? JsonArray)?.firstOrNull()
             "waifu" -> ((json as? JsonObject)?.get("items") as? JsonArray)?.firstOrNull()
             "danbooru" -> (json as? JsonArray)?.firstOrNull()
+            "kitsune" -> ((json as? JsonObject)?.get("results") as? JsonArray)?.firstOrNull()
             else -> null
         } as? JsonObject ?: error("No images found")
         var artist = ""
@@ -183,6 +184,16 @@ object Policy {
                 artist = string(i, "tag_string_artist", false).trim().split(Regex("\\s+")).firstOrNull() ?: ""
                 "danbooru_"
             }
+            "kitsune" -> {
+                // nekos.best only serves SFW art, so "Only NSFW" has nothing to show.
+                require(p.mode != "Only NSFW") { "Kitsune only has SFW images" }
+                url = string(i, "url")
+                id = url.substringAfterLast('/').substringBeforeLast('.')
+                require(id.matches(Regex("[a-zA-Z0-9_-]+"))) { "Invalid image ID" }
+                artist = string(i, "artist_name", false)
+                link = string(i, "source_url", false)
+                "nekos.best_"
+            }
             else -> error("Unknown source")
         }
         validateUrl(url)
@@ -193,6 +204,7 @@ object Policy {
         return when(v.source) {
             "catgirl" -> "https://nekos.moe/api/v1/random/image" + when(v.mode) { "Block NSFW" -> "?nsfw=false"; "Only NSFW" -> "?nsfw=true"; else -> "" }
             "waifu" -> "https://waifu-api-031n.onrender.com/images?IsNsfw=" + when(v.mode) { "Block NSFW" -> "False"; "Only NSFW" -> "True"; else -> "All" }
+            "kitsune" -> "https://nekos.best/api/v2/kitsune"
             else -> "https://danbooru.donmai.us/posts.json".toHttpUrl().newBuilder().addQueryParameter("limit", "1").addQueryParameter("random", "true").addQueryParameter("tags", (v.tags + when(v.mode) { "Block NSFW" -> " rating:general"; "Only NSFW" -> " rating:explicit"; else -> "" }).trim()).build().toString()
         }
     }
@@ -233,7 +245,10 @@ class ImageRepository {
     private suspend fun get(s: String, limit: Int): ByteArray {
         var url = Policy.validateUrl(s)
         for (hop in 0..5) {
-            val r = response(Request.Builder().url(url).header("User-Agent", "CatgirlDownloaderGo/0.2").build())
+            // nekos.best's Cloudflare 403s custom UAs but allows OkHttp's default one.
+            val rb = Request.Builder().url(url)
+            if (url.host != "nekos.best") rb.header("User-Agent", "CatgirlDownloaderGo/0.2")
+            val r = response(rb.build())
             r.use {
                 if (it.code in setOf(301, 302, 303, 307, 308)) {
                     check(hop < 5) { "Too many redirects" }

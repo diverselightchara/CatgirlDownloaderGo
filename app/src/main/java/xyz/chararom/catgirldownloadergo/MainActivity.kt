@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val SOURCES = listOf("catgirl" to "Catgirl", "waifu" to "Waifu", "danbooru" to "Danbooru")
+private val SOURCES = listOf("catgirl" to "Catgirl", "waifu" to "Waifu", "danbooru" to "Danbooru", "kitsune" to "Kitsune")
 private val NSFW_MODES = listOf("Show everything", "Only NSFW", "Block NSFW")
 
 private val SaveIcon: ImageVector = ImageVector.Builder("Save", 24.dp, 24.dp, 24f, 24f).apply {
@@ -350,7 +350,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Catgirl Downloader", style = MaterialTheme.typography.headlineSmall)
                 Text("Version 0.1.0", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Browse and save anime-style images from multiple sources including nekos.moe, waifu.im, and Danbooru.",
+                Text("Browse and save anime-style images from multiple sources including nekos.moe, waifu.im, Danbooru, and nekos.best.",
                     textAlign = TextAlign.Center)
                 Text("Android port of Catgirl Downloader by Nyarch Linux. Licensed under GPL-3.0-or-later.",
                     style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
