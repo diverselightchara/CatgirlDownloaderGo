@@ -7,8 +7,18 @@
   <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.wallpapers" android:exported="false" android:grantUriPermissions="true">
    <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/wallpaper_paths"/>
   </provider>
-  <activity android:name=".MainActivity" android:exported="true">
+  <activity android:name=".MainActivity" android:exported="false"/>
+  <activity-alias android:name=".Launcher" android:targetActivity=".MainActivity" android:exported="true" android:enabled="true" android:label="Catgirl Downloader Go" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-  </activity>
+  </activity-alias>
+  <activity-alias android:name=".CalculatorLauncher" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Calculator" android:icon="@drawable/disguise_calculator" android:roundIcon="@drawable/disguise_calculator">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
+  <activity-alias android:name=".CalendarLauncher" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Calendar" android:icon="@drawable/disguise_calendar" android:roundIcon="@drawable/disguise_calendar">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
+  <activity-alias android:name=".ClockLauncher" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Clock" android:icon="@drawable/disguise_clock" android:roundIcon="@drawable/disguise_clock">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
  </application>
 </manifest>

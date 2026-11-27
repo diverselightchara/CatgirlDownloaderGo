@@ -91,3 +91,27 @@ WallpaperManager. Videos are disabled. Decoding/writing/applying run off the mai
 thread. The SET_WALLPAPER normal permission supports that fallback; no runtime
 permission or storage permission is requested. Only the dedicated wallpaper
 cache directory is shared, not arbitrary app files.
+
+### Optional launcher disguise
+
+Settings includes an off-by-default app disguise with Calculator, Calendar and
+Clock launcher identities. Each opens a working local utility instead of the
+browser. Calculator supports basic arithmetic with multiplication/division
+precedence; Calendar includes a month grid and YYYY-MM navigation; Clock shows
+live local time. No additional permissions are used.
+
+During setup, choose and repeat the visible secret before applying. For
+Calculator, enter the 4–12 digit code and press equals. For Calendar, long-press
+the chosen YYYY-MM-DD date (use month navigation to reach it). For Clock, hold
+the displayed time continuously for the chosen 2–10 seconds. Returning from the
+background or pressing Back from the real app returns to the decoy. Rotation
+also returns to the decoy. App lock still gates the real app after the gesture;
+its existing secure-window policy is unchanged.
+
+Only the selected launcher alias is enabled. Some launchers update slowly or
+remove pinned shortcuts when aliases change. The task label/icon matches the
+selected disguise, but this is not a way to hide installation from Android
+Settings, package inspection or system permission screens. Keep the secret
+somewhere safe. Disguise can be changed or removed from the real app's settings.
+Secrets are stored locally in private, non-backed-up app preferences, not as a
+replacement for device authentication.

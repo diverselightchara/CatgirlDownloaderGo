@@ -80,13 +80,29 @@ private val SaveIcon: ImageVector = ImageVector.Builder("Save", 24.dp, 24.dp, 24
 }.build()
 
 class MainActivity : LockingActivity() {
+    private var realAppVisible by mutableStateOf(false)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        realAppVisible = false
+    }
+    override fun onStop() {
+        if (!isChangingConfigurations && (!lockEnabled || unlocked)) realAppVisible = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        updateDisguiseTask()
         val fixture = BuildConfig.DEBUG && intent.getBooleanExtra("fixture", false)
         val screen = if (BuildConfig.DEBUG) intent.getStringExtra("screen") else null
         setContent { AppTheme {
-            if (lockEnabled && !unlocked) {
+            val disguise = DisguiseStore(this).kind()
+            androidx.activity.compose.BackHandler(realAppVisible && disguise != Disguise.NONE) { realAppVisible = false }
+            if (disguise != Disguise.NONE && !realAppVisible) {
+                DecoyScreen(disguise, DisguiseStore(this).secret()) { realAppVisible = true }
+            } else if (lockEnabled && !unlocked) {
                 LaunchedEffect(Unit) { authenticate() }
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -358,6 +374,8 @@ private fun SettingsDialog(prefs: Preferences, appLock: LockingActivity, onDismi
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Privacy", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                DisguiseSettings(appLock as MainActivity)
+                HorizontalDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("App lock", modifier = Modifier.weight(1f))
                     Switch(checked = appLock.lockEnabled, enabled = appLock.lockAvailable,
