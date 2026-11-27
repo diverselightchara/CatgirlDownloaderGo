@@ -13,6 +13,14 @@ class CoreTest {
         reject { Policy.metadata("waifu", entry("waifu", JsonPrimitive(false), JsonArray(listOf(JsonPrimitive("maid")))), Preferences(source = "waifu", blacklist = "maid")) }
         assertTrue(Policy.endpoint(Preferences(source = "waifu", blacklist = "maid")).contains("ExcludedTags=maid"))
     }
+    @Test fun danbooruBatchAndSuggestions() {
+        val json = Json.parseToJsonElement("""[{"id":1,"file_url":"https://cdn.donmai.us/a.zip","tag_string":"solo","rating":"g"},{"id":2,"file_url":"https://cdn.donmai.us/b.png","tag_string":"solo","rating":"g"}]""")
+        assertEquals("danbooru_2", Policy.metadata("danbooru", json, Preferences(source = "danbooru")).filename)
+        assertEquals("20", Policy.validateUrl(Policy.endpoint(Preferences(source = "danbooru"))).queryParameter("limit"))
+        reject { Policy.endpoint(Preferences(source = "danbooru", tags = "solo cat_ears")) }
+        assertEquals(listOf("solo"), Policy.suggestionNames(Json.parseToJsonElement("""[{"name":"solo"},{"name":"shota"},{"name":"rating:explicit"}]""")))
+        assertTrue(Policy.suggestionEndpoint("solo").contains("count"))
+    }
     @Test fun tags() {
         for (t in listOf("{solo}", "solo OR 1girl", "rating:explicit", "-rating:general", "~solo", "solo | nude", "(solo)", "lo_li", "-shota", "LOLICON", "loli*", "loli%20", "solo\nOR\n1girl", "source:https://evil.test", "status:active", "is:sfw", "age:1", "rating:g", "-status:deleted", "foo:bar", "order:score:rating", "user:", "score:rating", "-or", "and", "not", "solo)", "(solo", "solo,shota", "\\loli")) reject { Policy.parseTags(t) }
         for (t in listOf("cat_ears solo", "-male 1girl", "", "long_hair", "chara_(undertale)", "-chara_(undertale)", "k-on!", "artist.name", "girl's", "order:score", "score:>=10", "score:-5..10", "user:example_user", "fav:example_user", "-fav:example_user")) assertEquals(t, Policy.parseTags(t))
@@ -79,7 +87,7 @@ class CoreTest {
         reject { Policy.dimensions(8001, 5000) }; reject { Policy.dimensions(Int.MAX_VALUE, Int.MAX_VALUE) }; reject { Policy.dimensions(0, 1) }
         assertEquals(32 * 1024 * 1024, Policy.MAX_IMAGE); assertEquals(2 * 1024 * 1024, Policy.MAX_METADATA)
         assertEquals("https://nekos.moe/api/v1/random/image?nsfw=false", Policy.endpoint(Preferences()))
-        val url = Policy.validateUrl(Policy.endpoint(Preferences(source = "danbooru", tags = "cat_ears -male")))
-        assertEquals("cat_ears -male rating:general", url.queryParameter("tags"))
+        val url = Policy.validateUrl(Policy.endpoint(Preferences(source = "danbooru", tags = "cat_ears")))
+        assertEquals("cat_ears rating:general", url.queryParameter("tags"))
     }
 }

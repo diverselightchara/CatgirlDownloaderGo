@@ -255,7 +255,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
 
     if (conflictOpen) AlertDialog(onDismissRequest = { conflictOpen = false }, title = { Text("Tag conflict") }, text = { Text("A search tag is also blacklisted. Change one before saving. Auto reload has been disabled.") }, confirmButton = { TextButton(onClick = { conflictOpen = false }) { Text("OK") } })
     if (settingsOpen) SettingsDialog(prefs, onDismiss = { settingsOpen = false }) { p, clear -> update(p, clear) }
-    if (sourceDialogOpen) DanbooruDialog(prefs.tags, prefs.mode, onDismiss = { sourceDialogOpen = false }) { update(prefs.copy(tags = it), true) }
+    if (sourceDialogOpen) DanbooruDialog(prefs.tags, prefs.mode, repo, onError = { message -> scope.launch { snackbar.showSnackbar(message) } }, onDismiss = { sourceDialogOpen = false }) { update(prefs.copy(tags = it), true) }
     if (artOpen) ArtDialog(picture?.artist, picture?.link, onDismiss = { artOpen = false })
     if (aboutOpen) AboutDialog(onDismiss = { aboutOpen = false })
 }
@@ -314,13 +314,24 @@ private fun SettingsDialog(prefs: Preferences, onDismiss: () -> Unit, onChange: 
 }
 
 @Composable
-private fun DanbooruDialog(tags: String, mode: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun DanbooruDialog(tags: String, mode: String, repo: ImageRepository, onError: (String) -> Unit, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(tags) }
     val validation = runCatching { Policy.parseTags(text) }
     val warning = validation.getOrNull()?.let { Policy.danbooruTagLimitWarning(it, mode) }
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    val word = text.substringAfterLast(' ').removePrefix("-").lowercase()
+    LaunchedEffect(text) {
+        suggestions = emptyList()
+        if (!word.matches(Regex("[a-z0-9_]{1,80}")) || Policy.forbidden(word)) return@LaunchedEffect
+        delay(300)
+        try { suggestions = repo.suggestions(word) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { onError(friendly(e)) }
+    }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Danbooru Settings") },
         confirmButton = { TextButton(enabled = validation.isSuccess, onClick = { if (text.trim() != tags) onSave(text.trim()); onDismiss() }) { Text("Close") } },
         text = {
+            Column {
             OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Tags") },
                 placeholder = { Text("chara_(undertale)") },
                 isError = validation.isFailure,
@@ -329,6 +340,14 @@ private fun DanbooruDialog(tags: String, mode: String, onDismiss: () -> Unit, on
                         ?: "Space-separated tags; order:, score:, user: and fav: are allowed.",
                     color = if (validation.isFailure || warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 ) }, modifier = Modifier.fillMaxWidth())
+            suggestions.forEach { suggestion ->
+                TextButton(onClick = {
+                    val prefix = text.substringBeforeLast(' ', "")
+                    text = (if (prefix.isEmpty()) "" else "$prefix ") + (if (text.substringAfterLast(' ').startsWith("-")) "-" else "") + suggestion + " "
+                    suggestions = emptyList()
+                }) { Text(suggestion) }
+            }
+            }
         })
 }
 

@@ -148,7 +148,23 @@ object Policy {
             else error("Invalid moderation tag")
         }
     }
+    fun suggestionNames(json: JsonElement): List<String> = (json as? JsonArray ?: error("Invalid tag suggestions")).mapNotNull {
+        val name = (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull
+        name?.takeIf { n -> n.matches(Regex("[a-z0-9_]+")) && !forbidden(n) && runCatching { parseTags(n) }.isSuccess }
+    }.take(10)
+    fun suggestionEndpoint(word: String): String {
+        require(word.matches(Regex("[a-z0-9_]{1,80}")) && !forbidden(word))
+        return "https://danbooru.donmai.us/tags.json".toHttpUrl().newBuilder()
+            .addQueryParameter("search[name_matches]", "$word*").addQueryParameter("search[order]", "count").addQueryParameter("limit", "10").build().toString()
+    }
     fun metadata(source: String, json: JsonElement, p: Preferences): Metadata {
+        if (source == "danbooru" && json is JsonArray && json.size > 1) {
+            for (item in json) {
+                try { return metadata(source, JsonArray(listOf(item)), p) }
+                catch (_: IllegalArgumentException) {} catch (_: IllegalStateException) {}
+            }
+            error("No displayable image passed moderation in this batch")
+        }
         validate(p)
         require(source == p.source)
         val i = when(source) {
@@ -206,16 +222,18 @@ object Policy {
             else -> error("Unknown source")
         }
         validateUrl(url)
+        if (source == "danbooru") require(URI(url).path.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp")) { "Unsupported media format" }
         return Metadata(url, prefix + id.replace(Regex("[^a-zA-Z0-9_-]"), ""), artist, if (safeLink(link)) link else "")
     }
     fun endpoint(p: Preferences): String {
         val v = validate(p)
+        if (v.source == "danbooru") require(v.tags.split(" ").count { it.isNotBlank() } + (if (v.mode == "Show everything") 0 else 1) <= 2) { "Danbooru allows 2 tags including the rating filter" }
         require(!conflicts(v)) { "Search tags conflict with the blacklist" }
         return when(v.source) {
             "catgirl" -> "https://nekos.moe/api/v1/random/image" + when(v.mode) { "Block NSFW" -> "?nsfw=false"; "Only NSFW" -> "?nsfw=true"; else -> "" }
             "waifu" -> "https://waifu-api-031n.onrender.com/images?IsNsfw=" + when(v.mode) { "Block NSFW" -> "False"; "Only NSFW" -> "True"; else -> "All" } + blacklistTags(v.blacklist).joinToString("") { "&ExcludedTags=" + it }
             "kitsune" -> "https://nekos.best/api/v2/kitsune"
-            else -> "https://danbooru.donmai.us/posts.json".toHttpUrl().newBuilder().addQueryParameter("limit", "1").addQueryParameter("random", "true").addQueryParameter("tags", (v.tags + " " + blacklistTags(v.blacklist).take((2 - v.tags.split(" ").count { it.isNotBlank() } - if (v.mode == "Show everything") 0 else 1).coerceAtLeast(0)).joinToString(" ") { "-$it" } + when(v.mode) { "Block NSFW" -> " rating:general"; "Only NSFW" -> " rating:explicit"; else -> "" }).trim().replace(Regex("\\s+"), " ")).build().toString()
+            else -> "https://danbooru.donmai.us/posts.json".toHttpUrl().newBuilder().addQueryParameter("limit", "20").addQueryParameter("random", "true").addQueryParameter("tags", (v.tags + " " + blacklistTags(v.blacklist).take((2 - v.tags.split(" ").count { it.isNotBlank() } - if (v.mode == "Show everything") 0 else 1).coerceAtLeast(0)).joinToString(" ") { "-$it" } + when(v.mode) { "Block NSFW" -> " rating:general"; "Only NSFW" -> " rating:explicit"; else -> "" }).trim().replace(Regex("\\s+"), " ")).build().toString()
         }
     }
 }
@@ -295,12 +313,15 @@ class ImageRepository {
         }
         error("Too many redirects")
     }
+    suspend fun suggestions(word: String): List<String> = withContext(Dispatchers.IO) {
+        Policy.suggestionNames(Json.parseToJsonElement(get(Policy.suggestionEndpoint(word), Policy.MAX_METADATA).toString(Charsets.UTF_8)))
+    }
     suspend fun load(p: Preferences): Picture = withContext(Dispatchers.IO) {
         withTimeout(70_000) {
             val v = Policy.validate(p)
             val meta = withTimeout(40_000) {
                 var result: Metadata? = null
-                repeat(4) {
+                repeat(if (v.source == "danbooru") 1 else 4) {
                     if (result == null) {
                         val json = Json.parseToJsonElement(get(Policy.endpoint(v), Policy.MAX_METADATA).toString(Charsets.UTF_8))
                         try { result = Policy.metadata(v.source, json, v) } catch (e: IllegalArgumentException) { if (it == 3) throw e }
