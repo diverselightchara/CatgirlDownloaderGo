@@ -1,8 +1,8 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.plugin.compose' }
 android {
- namespace 'xyz.chararom.catgirldownloadergo'
+ namespace = 'xyz.chararom.catgirldownloadergo'
  compileSdk { version = release(37) { minorApiLevel = 1 } }
- defaultConfig { applicationId 'xyz.chararom.catgirldownloadergo'; minSdk 29; targetSdk 37; versionCode 1; versionName '0.1.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+ defaultConfig { applicationId = 'xyz.chararom.catgirldownloadergo'; minSdk = 29; targetSdk = 37; versionCode = 1; versionName = '0.1.0'; testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner' }
  signingConfigs {
   release {
    def props = new Properties()
@@ -10,23 +10,23 @@ android {
    if (propsFile.exists()) propsFile.withInputStream { props.load(it) }
    def keyPath = props.getProperty('storeFile') ?: System.getenv('CATGIRLGO_KEYSTORE')
    if (keyPath) {
-    storeFile file(keyPath)
-    storePassword props.getProperty('storePassword') ?: System.getenv('CATGIRLGO_STORE_PASSWORD')
-    keyAlias props.getProperty('keyAlias') ?: 'catgirlgo'
-    keyPassword props.getProperty('keyPassword') ?: System.getenv('CATGIRLGO_KEY_PASSWORD')
+    storeFile = file(keyPath)
+    storePassword = props.getProperty('storePassword') ?: System.getenv('CATGIRLGO_STORE_PASSWORD')
+    keyAlias = props.getProperty('keyAlias') ?: 'catgirlgo'
+    keyPassword = props.getProperty('keyPassword') ?: System.getenv('CATGIRLGO_KEY_PASSWORD')
    }
   }
  }
  buildTypes {
   release {
-   minifyEnabled true
-   shrinkResources true
-   signingConfig signingConfigs.release
+   minifyEnabled = true
+   shrinkResources = true
+   signingConfig = signingConfigs.release
    proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
   }
  }
- buildFeatures { compose true; buildConfig true }
- compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ buildFeatures { compose = true; buildConfig = true }
+ compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  packaging { resources { excludes += ['/META-INF/{AL2.0,LGPL2.1}'] } }
 }
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
