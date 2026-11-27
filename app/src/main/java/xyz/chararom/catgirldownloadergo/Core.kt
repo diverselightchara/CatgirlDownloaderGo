@@ -36,7 +36,7 @@ object Policy {
     const val MAX_PIXELS = 40_000_000L
     val sources = listOf("catgirl", "waifu", "danbooru")
     val modes = listOf("Block NSFW", "Only NSFW", "Show everything")
-    private val hosts = setOf("nekos.moe", "api.waifu.im", "cdn.waifu.im", "danbooru.donmai.us", "cdn.donmai.us")
+    private val hosts = setOf("nekos.moe", "waifu-api-031n.onrender.com", "waifu-cdn.waifu-api.workers.dev", "cdn.waifu.im", "danbooru.donmai.us", "cdn.donmai.us")
     fun forbidden(tags: String): Boolean = tags.lowercase().split(Regex("\\s+")).any {
         val compact = it.replace(Regex("[^a-z0-9]"), "")
         compact.contains("loli") || compact.contains("shota")
@@ -192,7 +192,7 @@ object Policy {
         val v = validate(p)
         return when(v.source) {
             "catgirl" -> "https://nekos.moe/api/v1/random/image" + when(v.mode) { "Block NSFW" -> "?nsfw=false"; "Only NSFW" -> "?nsfw=true"; else -> "" }
-            "waifu" -> "https://api.waifu.im/images?IsNsfw=" + when(v.mode) { "Block NSFW" -> "False"; "Only NSFW" -> "True"; else -> "All" }
+            "waifu" -> "https://waifu-api-031n.onrender.com/images?IsNsfw=" + when(v.mode) { "Block NSFW" -> "False"; "Only NSFW" -> "True"; else -> "All" }
             else -> "https://danbooru.donmai.us/posts.json".toHttpUrl().newBuilder().addQueryParameter("limit", "1").addQueryParameter("random", "true").addQueryParameter("tags", (v.tags + when(v.mode) { "Block NSFW" -> " rating:general"; "Only NSFW" -> " rating:explicit"; else -> "" }).trim()).build().toString()
         }
     }
