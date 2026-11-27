@@ -10,6 +10,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -92,6 +98,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
     var prefs by remember { mutableStateOf(store.read()) }
     var picture by remember { mutableStateOf<Picture?>(null) }
 
+    var fillImage by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var loadJob by remember { mutableStateOf<Job?>(null) }
     var generation by remember { mutableIntStateOf(0) }
@@ -174,6 +181,9 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
                     }
                     if (loading && hasImage) LoadingIndicator(Modifier.size(32.dp))
+                    IconButton(onClick = { fillImage = !fillImage }) {
+                        Icon(if (fillImage) Icons.Filled.FitScreen else Icons.Filled.Crop, contentDescription = if (fillImage) "Fit image" else "Fill image")
+                    }
                     Spacer(Modifier.weight(1f))
                     Text("Auto", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
@@ -240,8 +250,7 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(pad).padding(16.dp), contentAlignment = Alignment.Center) {
             val bmp = picture?.bitmap?.asImageBitmap()
             when {
-                bmp != null -> Image(bmp, contentDescription = "Downloaded image", contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize())
+                bmp != null -> ZoomableImage(bmp, fillImage)
                 loading -> LoadingIndicator(Modifier.size(64.dp))
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("No image loaded", style = MaterialTheme.typography.titleLarge)
@@ -389,4 +398,25 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
             }
         })
+}
+
+@Composable
+private fun ZoomableImage(bitmap: ImageBitmap, fill: Boolean) {
+    var zoom by remember(bitmap, fill) { mutableFloatStateOf(1f) }
+    var pan by remember(bitmap, fill) { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        Image(bitmap, contentDescription = "Downloaded image. Pinch to zoom, drag to pan, double tap to reset.",
+            contentScale = if (fill) ContentScale.Crop else ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+                .pointerInput(bitmap, fill) { detectTapGestures(onDoubleTap = { zoom = 1f; pan = Offset.Zero }) }
+                .pointerInput(bitmap, fill) {
+                    detectTransformGestures { _, drag, scale, _ ->
+                        zoom = (zoom * scale).coerceIn(1f, 8f)
+                        val maxX = size.width * (zoom - 1f) / 2f
+                        val maxY = size.height * (zoom - 1f) / 2f
+                        pan = Offset((pan.x + drag.x).coerceIn(-maxX, maxX), (pan.y + drag.y).coerceIn(-maxY, maxY))
+                    }
+                }
+                .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y })
+    }
 }
