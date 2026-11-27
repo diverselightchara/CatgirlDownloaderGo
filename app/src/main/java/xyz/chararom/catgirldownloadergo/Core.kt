@@ -242,7 +242,6 @@ object Policy {
     }
     fun endpoint(p: Preferences): String {
         val v = validate(p)
-        if (v.source == "danbooru") require(v.tags.split(" ").count { it.isNotBlank() } + (if (v.mode == "Show everything") 0 else 1) <= 2) { "Danbooru allows 2 tags including the rating filter" }
         require(!conflicts(v)) { "Search tags conflict with the blacklist" }
         return when(v.source) {
             "catgirl" -> "https://nekos.moe/api/v1/random/image" + when(v.mode) { "Block NSFW" -> "?nsfw=false"; "Only NSFW" -> "?nsfw=true"; else -> "" }

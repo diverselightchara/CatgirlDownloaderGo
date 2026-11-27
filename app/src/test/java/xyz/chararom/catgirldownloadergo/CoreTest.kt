@@ -17,7 +17,8 @@ class CoreTest {
         val json = Json.parseToJsonElement("""[{"id":1,"file_url":"https://cdn.donmai.us/a.zip","tag_string":"solo","rating":"g"},{"id":2,"file_url":"https://cdn.donmai.us/b.png","tag_string":"solo","rating":"g"}]""")
         assertEquals("danbooru_2", Policy.metadata("danbooru", json, Preferences(source = "danbooru")).filename)
         assertEquals("20", Policy.validateUrl(Policy.endpoint(Preferences(source = "danbooru"))).queryParameter("limit"))
-        reject { Policy.endpoint(Preferences(source = "danbooru", tags = "solo cat_ears")) }
+        assertNotNull(Policy.danbooruTagLimitWarning("solo cat_ears", "Block NSFW"))
+        assertEquals("solo cat_ears rating:general", Policy.validateUrl(Policy.endpoint(Preferences(source = "danbooru", tags = "solo cat_ears"))).queryParameter("tags"))
         assertEquals(listOf("solo"), Policy.suggestionNames(Json.parseToJsonElement("""[{"name":"solo"},{"name":"shota"},{"name":"rating:explicit"}]""")))
         assertTrue(Policy.suggestionEndpoint("solo").contains("count"))
     }
