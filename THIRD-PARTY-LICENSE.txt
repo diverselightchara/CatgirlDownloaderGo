@@ -189,3 +189,10 @@
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+AndroidX Media3 (androidx/media), Copyright The Android Open Source Project.
+Licensed under the Apache License, Version 2.0 (license text above).
+https://github.com/androidx/media
+
+Feature attribution: NyarchLinux/CatgirlDownloader PR #18 (n0bcode), PR #23
+(Radinux), and Yande.re request #26. These features are independently ported to
+Kotlin/Compose under this application's GPL-3.0-or-later license.

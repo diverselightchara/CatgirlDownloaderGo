@@ -2,6 +2,19 @@
 // Android port of Catgirl Downloader (Qt) by Nyarch Linux.
 package xyz.chararom.catgirldownloadergo
 
+import android.graphics.drawable.Animatable
+import android.widget.ImageView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -250,7 +263,8 @@ private fun CatgirlApp(fixture: Boolean, screen: String?, onQuit: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(pad).padding(16.dp), contentAlignment = Alignment.Center) {
             val bmp = picture?.bitmap?.asImageBitmap()
             when {
-                bmp != null -> ZoomableImage(bmp, fillImage)
+                picture?.mime?.startsWith("video/") == true -> VideoContent(picture!!, fillImage) { message -> scope.launch { snackbar.showSnackbar(message) } }
+                bmp != null -> ZoomableImage(picture!!, fillImage)
                 loading -> LoadingIndicator(Modifier.size(64.dp))
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("No image loaded", style = MaterialTheme.typography.titleLarge)
@@ -401,13 +415,12 @@ private fun AboutDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ZoomableImage(bitmap: ImageBitmap, fill: Boolean) {
-    var zoom by remember(bitmap, fill) { mutableFloatStateOf(1f) }
+private fun ZoomableImage(picture: Picture, fill: Boolean) {
+    val bitmap = picture.bitmap!!.asImageBitmap()
+    var zoom by remember(picture, fill) { mutableFloatStateOf(1f) }
     var pan by remember(bitmap, fill) { mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxSize().clipToBounds()) {
-        Image(bitmap, contentDescription = "Downloaded image. Pinch to zoom, drag to pan, double tap to reset.",
-            contentScale = if (fill) ContentScale.Crop else ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
+        val imageModifier = Modifier.fillMaxSize()
                 .pointerInput(bitmap, fill) { detectTapGestures(onDoubleTap = { zoom = 1f; pan = Offset.Zero }) }
                 .pointerInput(bitmap, fill) {
                     detectTransformGestures { _, drag, scale, _ ->
@@ -417,6 +430,56 @@ private fun ZoomableImage(bitmap: ImageBitmap, fill: Boolean) {
                         pan = Offset((pan.x + drag.x).coerceIn(-maxX, maxX), (pan.y + drag.y).coerceIn(-maxY, maxY))
                     }
                 }
-                .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y })
+                .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }
+        if (picture.drawable != null) {
+            val drawable = picture.drawable
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            DisposableEffect(drawable, lifecycle) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_START) (drawable as? Animatable)?.start()
+                    if (event == Lifecycle.Event.ON_STOP) (drawable as? Animatable)?.stop()
+                }
+                lifecycle.addObserver(observer)
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) (drawable as? Animatable)?.start()
+                onDispose { lifecycle.removeObserver(observer); (drawable as? Animatable)?.stop() }
+            }
+            AndroidView(factory = { ImageView(it) }, modifier = imageModifier, update = {
+                it.scaleType = if (fill) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+                it.contentDescription = "Downloaded animated image"
+                it.setImageDrawable(drawable)
+            })
+        } else Image(bitmap, contentDescription = "Downloaded image. Pinch to zoom, drag to pan, double tap to reset.",
+            contentScale = if (fill) ContentScale.Crop else ContentScale.Fit, modifier = imageModifier)
     }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun VideoContent(picture: Picture, fill: Boolean, onError: (String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val errorCallback by rememberUpdatedState(onError)
+    val player = remember(picture) {
+        ExoPlayer.Builder(context).build().apply {
+            // Only the already moderated, bounded bytes can reach ExoPlayer. No network data source.
+            val factory = DataSource.Factory { ByteArrayDataSource(picture.bytes) }
+            setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri("memory:///" + picture.filename)))
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = false
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) { errorCallback("Couldn't play this video on this device.") }
+            })
+            prepare()
+        }
+    }
+    DisposableEffect(player, lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) player.pause() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); player.release() }
+    }
+    AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = true } },
+        modifier = Modifier.fillMaxSize(), update = {
+            it.player = player
+            it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        })
 }

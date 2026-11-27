@@ -39,3 +39,31 @@ GPL-3.0-or-later; see LICENSE. Original Catgirl Downloader by Nyarch Linux; My e
 The launcher uses the original Nyarch/Qt SVG artwork as an adaptive vector foreground, centered inside the 66dp safe zone, with its cream background and a monochrome themed variant for Android 13+. Original SVG is preserved in docs/upstream-icon.svg.
 
 For release builds set CATGIRLGO_KEYSTORE to the private JKS path, CATGIRLGO_STORE_PASSWORD and CATGIRLGO_KEY_PASSWORD to its password. Alias is catgirlgo. Run ./gradlew :app:assembleRelease, then adb install -r app/build/outputs/apk/release/app-release.apk. Release enables R8 minification and resource shrinking. Keys and passwords must never be committed. Release and debug certificates differ; switching between them requires uninstalling the other build, which removes its private preferences. Keep the original release key backed up securely for future updates.
+
+### Filtering and media
+
+Blacklisted literal tags are space-separated in Settings. Search/blacklist conflicts
+are rejected and stop auto reload. Danbooru searches have a two-tag anonymous budget,
+including the rating filter; blacklist exclusions that do not fit that budget are
+still enforced locally. Other tagged sources retry at most three times after the
+initial attempt. Kitsune has no post tags and therefore fails closed when a
+blacklist is configured. Waifu exclusions are also sent as `ExcludedTags`.
+
+Danbooru requests 20 random candidates and skips unsupported or moderated metadata.
+Yande.re uses `order:random`; its `s` rating means safe, unlike Danbooru's `s`.
+Only the observed `files.yande.re` CDN is approved. Existing hard forbidden-tag
+filters always apply, including to videos.
+
+Static images, animated GIF/WebP and MP4/WebM are supported. Image downloads remain
+limited to 32 MiB and 40 million pixels. Videos are capped at 64 MiB, and local
+container dimensions are checked against the same pixel limit before playback.
+ExoPlayer reads already downloaded bytes only, never remote URLs. Unsupported
+containers/codecs fail visibly. Playback is manual and pauses in the background;
+animations stop when backgrounded. Saved videos go to Movies/CatgirlDownloaderGo;
+images go to Pictures/CatgirlDownloaderGo, preserving format and MIME type.
+Images have pinch zoom, bounded pan, double-tap reset and a toolbar fit/fill toggle.
+
+Feature credits: blacklist behaviour ports ideas from upstream PR #18 by n0bcode;
+Danbooru batching and autocomplete port PR #23 ideas by Radinux. Yande.re addresses
+upstream issue #26. Android media playback uses AndroidX Media3 (Apache-2.0) and
+platform ImageDecoder (Android 10+).

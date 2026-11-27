@@ -3,6 +3,11 @@ package xyz.chararom.catgirldownloadergo
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.ImageDecoder
+import android.graphics.drawable.Drawable
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
+import java.nio.ByteBuffer
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -27,10 +32,11 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 data class Preferences(val source: String = "catgirl", val mode: String = "Block NSFW", val auto: Boolean = false, val interval: Int = 5, val tags: String = "", val blacklist: String = "")
-data class Picture(val bytes: ByteArray, val bitmap: Bitmap, val filename: String, val mime: String, val artist: String, val link: String, val source: String)
+data class Picture(val bytes: ByteArray, val bitmap: Bitmap?, val filename: String, val mime: String, val artist: String, val link: String, val source: String, val drawable: Drawable? = null)
 data class Metadata(val imageUrl: String, val filename: String, val artist: String, val link: String)
 
 object Policy {
+    const val MAX_VIDEO = 64 * 1024 * 1024
     const val MAX_IMAGE = 32 * 1024 * 1024
     const val MAX_METADATA = 2 * 1024 * 1024
     const val MAX_PIXELS = 40_000_000L
@@ -127,6 +133,12 @@ object Policy {
             (b[0] == 198 && b[1] == 51 && b[2] == 100) || (b[0] == 203 && b[1] == 0 && b[2] == 113))
         return b.size == 16 && (b[0] and 0xe0) == 0x20 && !(b[0] == 0x20 && b[1] == 1 && (b[2] < 2 || (b[2] == 0x0d && b[3] == 0xb8)))
     }
+    fun videoMime(url: String): String? = when (URI(url).path.substringAfterLast('.').lowercase()) {
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        else -> null
+    }
+    fun mediaLimit(mime: String): Int = if (mime.startsWith("video/")) MAX_VIDEO else MAX_IMAGE
     fun dimensions(width: Int, height: Int) {
         require(width > 0 && height > 0 && width.toLong() * height <= MAX_PIXELS) { "Image dimensions exceed safe limits" }
     }
@@ -225,7 +237,7 @@ object Policy {
             else -> error("Unknown source")
         }
         validateUrl(url)
-        if (source in setOf("danbooru", "yandere")) require(URI(url).path.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp")) { "Unsupported media format" }
+        if (source in setOf("danbooru", "yandere")) require(URI(url).path.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "mp4", "webm")) { "Unsupported media format" }
         return Metadata(url, prefix + id.replace(Regex("[^a-zA-Z0-9_-]"), ""), artist, if (safeLink(link)) link else "")
     }
     fun endpoint(p: Preferences): String {
@@ -334,7 +346,29 @@ class ImageRepository {
                 }
                 result ?: error("No suitable image found")
             }
-            val bytes = get(meta.imageUrl, Policy.MAX_IMAGE)
+            val videoMime = Policy.videoMime(meta.imageUrl)
+            val bytes = get(meta.imageUrl, if (videoMime != null) Policy.MAX_VIDEO else Policy.MAX_IMAGE)
+            if (videoMime != null) {
+                // Validate local container dimensions before constructing any player. Never stream remote URLs.
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(object : MediaDataSource() {
+                        override fun getSize(): Long = bytes.size.toLong()
+                        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                            if (position < 0 || position >= bytes.size) return -1
+                            val count = minOf(size, bytes.size - position.toInt())
+                            bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
+                            return count
+                        }
+                        override fun close() {}
+                    })
+                    Policy.dimensions(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0)
+                    val actualMime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                    require(actualMime == videoMime || videoMime == "video/webm" && actualMime == "video/x-matroska") { "Unsupported video container" }
+                } finally { retriever.release() }
+                return@withTimeout Picture(bytes, null, meta.filename + if (videoMime == "video/mp4") ".mp4" else ".webm", videoMime, meta.artist, meta.link, v.source)
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             Policy.dimensions(bounds.outWidth, bounds.outHeight)
@@ -343,7 +377,14 @@ class ImageRepository {
             var sample = 1
             while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: error("Could not decode image")
-            Picture(bytes, bitmap, meta.filename + "." + ext, mime, meta.artist, meta.link, v.source)
+            val drawable = if (mime == "image/gif" || mime == "image/webp") {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                    Policy.dimensions(info.size.width, info.size.height)
+                    val ratio = minOf(1.0, 2048.0 / maxOf(info.size.width, info.size.height))
+                    decoder.setTargetSize(maxOf(1, (info.size.width * ratio).toInt()), maxOf(1, (info.size.height * ratio).toInt()))
+                }
+            } else null
+            Picture(bytes, bitmap, meta.filename + "." + ext, mime, meta.artist, meta.link, v.source, drawable)
         }
     }
 }
@@ -356,9 +397,9 @@ internal interface SaveSink {
     fun delete(uri: Uri)
 }
 internal fun saveWithSink(picture: Picture, sink: SaveSink): Uri {
-    require(picture.bytes.isNotEmpty() && picture.bytes.size <= Policy.MAX_IMAGE)
+    require(picture.bytes.isNotEmpty() && picture.bytes.size <= Policy.mediaLimit(picture.mime))
     require(picture.filename.matches(Regex("[a-zA-Z0-9_.-]+")))
-    require(picture.mime in setOf("image/png", "image/jpeg", "image/gif", "image/webp"))
+    require(picture.mime in setOf("image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/webm"))
     val uri = sink.insert(picture.filename, picture.mime)
     try {
         sink.write(uri, picture.bytes)
@@ -371,10 +412,10 @@ internal fun saveWithSink(picture: Picture, sink: SaveSink): Uri {
 }
 fun savePicture(context: Context, picture: Picture): Uri = saveWithSink(picture, object : SaveSink {
     private val resolver = context.contentResolver
-    override fun insert(filename: String, mime: String): Uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
+    override fun insert(filename: String, mime: String): Uri = resolver.insert(if (mime.startsWith("video/")) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, filename)
         put(MediaStore.Images.Media.MIME_TYPE, mime)
-        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CatgirlDownloaderGo")
+        put(MediaStore.Images.Media.RELATIVE_PATH, (if (mime.startsWith("video/")) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/CatgirlDownloaderGo")
         put(MediaStore.Images.Media.IS_PENDING, 1)
     }) ?: error("Could not create image")
     override fun write(uri: Uri, bytes: ByteArray) {

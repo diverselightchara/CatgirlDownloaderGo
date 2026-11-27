@@ -31,6 +31,16 @@ class CoreTest {
         reject { Policy.validateUrl("https://other.yande.re/a.jpg") }
         assertTrue(Policy.validateUrl(Policy.endpoint(Preferences(source = "yandere"))).queryParameter("tags")!!.contains("rating:s"))
     }
+    @Test fun mediaPolicies() {
+        assertEquals("video/mp4", Policy.videoMime("https://cdn.donmai.us/a.MP4?x=1"))
+        assertEquals("video/webm", Policy.videoMime("https://files.yande.re/a.webm"))
+        assertNull(Policy.videoMime("https://files.yande.re/a.png"))
+        assertEquals(64 * 1024 * 1024, Policy.mediaLimit("video/webm"))
+        assertEquals(32 * 1024 * 1024, Policy.mediaLimit("image/gif"))
+        for (tag in listOf("shota", "maid")) reject {
+            Policy.metadata("danbooru", Json.parseToJsonElement("""[{"id":1,"rating":"g","tag_string":"$tag","file_url":"https://cdn.donmai.us/a.mp4"}]"""), Preferences(source = "danbooru", blacklist = "maid"))
+        }
+    }
     @Test fun tags() {
         for (t in listOf("{solo}", "solo OR 1girl", "rating:explicit", "-rating:general", "~solo", "solo | nude", "(solo)", "lo_li", "-shota", "LOLICON", "loli*", "loli%20", "solo\nOR\n1girl", "source:https://evil.test", "status:active", "is:sfw", "age:1", "rating:g", "-status:deleted", "foo:bar", "order:score:rating", "user:", "score:rating", "-or", "and", "not", "solo)", "(solo", "solo,shota", "\\loli")) reject { Policy.parseTags(t) }
         for (t in listOf("cat_ears solo", "-male 1girl", "", "long_hair", "chara_(undertale)", "-chara_(undertale)", "k-on!", "artist.name", "girl's", "order:score", "score:>=10", "score:-5..10", "user:example_user", "fav:example_user", "-fav:example_user")) assertEquals(t, Policy.parseTags(t))
